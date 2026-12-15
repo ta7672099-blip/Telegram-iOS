@@ -1,5 +1,7 @@
 # Swiftgram
 
+[Персональная сборка для iPhone через GitHub Actions](docs/personal-iphone.md)
+
 Supercharged Telegram fork for iOS
 
 [<img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" height="50">](https://apps.apple.com/app/apple-store/id6471879502?pt=126511626&ct=gh&mt=8)
