@@ -3,7 +3,7 @@ set -euo pipefail
 stage="$RUNNER_TEMP/SnowScene.app"
 mkdir -p "$stage"
 xcrun --sdk iphonesimulator swiftc -sdk "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
-  -target arm64-apple-ios15.0-simulator -parse-as-library \
+  -target "$(uname -m)-apple-ios15.0-simulator" -parse-as-library \
   submodules/TelegramUI/Sources/ChatSnowfall.swift submodules/TelegramUI/Sources/ChatSnowView.swift \
   submodules/ChatListUI/Sources/Node/AvatarHolidayHat.swift .github/iphone/visual/Scene.swift -o "$stage/SnowScene"
 python3 - "$stage/Info.plist" <<'PY'
