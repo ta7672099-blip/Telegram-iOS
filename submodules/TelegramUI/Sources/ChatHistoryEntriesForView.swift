@@ -1,4 +1,5 @@
 import Foundation
+import SGSimpleSettings
 import UIKit
 import Postbox
 import TelegramCore
@@ -14,6 +15,7 @@ import Display
 import TelegramStringFormatting
 
 struct ChatHistoryEntriesForViewState {
+    fileprivate var deletions = DeletionMarkers<MessageIndex>()
     private var messageStableIdToLocalId: [UInt32: Int64] = [:]
     
     init() {
@@ -93,6 +95,7 @@ func chatHistoryEntriesForView(
     var currentState = currentState
     
     if historyAppearsCleared {
+        currentState.deletions = DeletionMarkers()
         return ([], currentState)
     }
     var entries: [ChatHistoryEntry] = []
@@ -882,6 +885,44 @@ func chatHistoryEntriesForView(
         return ([], currentState)
     }
     
+    // A missing row can also mean pagination, filtering, local undo or album regrouping.
+    // Require a previously rendered ordinary message AND a confirmed remote deletion.
+    if SGPersonalOption.deletionMarkers.enabled, groupMessages, subject == nil, view.tag == nil,
+       case let .peer(peerId) = location, peerId.namespace != Namespaces.Peer.SecretChat,
+       !view.isLoading, !view.isAnchorOnlyWhileLoading {
+        var eligible = Set<MessageIndex>()
+        for case let .MessageEntry(message, _, _, _, _, _) in entries {
+            guard message.id.peerId == peerId, message.id.namespace == Namespaces.Message.Cloud,
+                  message.id.id > 0, message.groupingKey == nil, message.adAttribute == nil,
+                  message.minAutoremoveOrClearTimeout == nil, !message.isEphemeral,
+                  !message.media.contains(where: { $0 is TelegramMediaExpiredContent || $0 is TelegramMediaAction }),
+                  let peer = message.peers[peerId] else { continue }
+            if let channel = peer as? TelegramChannel {
+                guard case .group = channel.info else { continue }
+            } else if !(peer is TelegramUser || peer is TelegramGroup) {
+                continue
+            }
+            eligible.insert(message.index)
+        }
+        let indices = currentState.deletions.update(
+            eligible: eligible, present: Set(view.entries.map { $0.message.index }),
+            hasEarlier: view.earlierId != nil || view.holeEarlier,
+            hasLater: view.laterId != nil || view.holeLater,
+            confirmed: { missing in
+                let deleted = Set(context.engine.messages.synchronouslyIsMessageDeletedRemotely(ids: missing.map { $0.id }))
+                return missing.filter { deleted.contains($0.id) }
+            }
+        )
+        for index in indices {
+            // An album occupying this position cannot be safely split.
+            if entries.contains(where: { $0.firstIndex <= index && index <= $0.index }) { continue }
+            let offset = entries.firstIndex(where: { $0.firstIndex > index }) ?? entries.endIndex
+            entries.insert(.DeletedEntry(index, presentationData), at: offset)
+        }
+    } else {
+        currentState.deletions = DeletionMarkers()
+    }
+
     if reverse {
         return (entries.reversed(), currentState)
     } else {
