@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: First run baseline, then personal
+        description: baseline = stock b460f1d894, personal = IPA from the personal branch
         type: choice
         required: true
         default: baseline
@@ -13,6 +13,8 @@ on:
           - baseline
           - personal
           - preflight
+          - visual
+          - validation
 
 permissions:
   contents: read
@@ -21,14 +23,30 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      source: ${{ steps.revision.outputs.source }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/iphone
+          # Dispatching personal from the default branch must never package the stock app.
+          ref: ${{ github.ref_name == 'master' && inputs.build != 'baseline' && 'refs/heads/personal' || github.sha }}
+          sparse-checkout: |
+            .github/iphone
+            Swiftgram/SGSimpleSettings/Sources
+            submodules/TelegramUI/Sources
+            submodules/SaveToCameraRoll/Sources
           persist-credentials: false
+      - name: Pin the source revision for the rest of the run
+        id: revision
+        run: |
+          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD
       - run: python3 -B -m unittest discover -s .github/iphone
-      - name: Check personal build settings
+      - name: Test personal Swift settings, snowfall, history and media rules
         if: inputs.build != 'baseline'
+        run: bash .github/iphone/test.sh
+      - name: Check personal build settings
+        if: inputs.build == 'personal' || inputs.build == 'preflight'
         env:
           HAS_ID: ${{ secrets.TELEGRAM_API_ID != '' }}
           HAS_HASH: ${{ secrets.TELEGRAM_API_HASH != '' }}
@@ -40,8 +58,30 @@ jobs:
           if [[ "$HAS_PASSWORD" != true ]]; then echo "::error::Set SWIFTGRAM_IPA_PASSWORD in Actions secrets"; missing=1; fi
           exit "$missing"
 
+  visual:
+    if: inputs.build == 'visual'
+    needs: checks
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.checks.outputs.source }}
+          sparse-checkout: |
+            .github/iphone
+            submodules/TelegramUI/Sources
+            submodules/ChatListUI/Sources/Node
+          persist-credentials: false
+      - run: bash .github/iphone/visual/record.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snow-scene
+          path: ${{ runner.temp }}/snow.mp4
+          retention-days: 3
+          if-no-files-found: error
+
   iphone:
-    if: inputs.build != 'preflight'
+    if: inputs.build != 'preflight' && inputs.build != 'visual'
     needs: checks
     runs-on: xcode-27
     timeout-minutes: 360
@@ -53,6 +93,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: ci
+          ref: ${{ needs.checks.outputs.source }}
           sparse-checkout: .github/iphone
           persist-credentials: false
 
@@ -67,7 +108,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: client
-          ref: ${{ inputs.build == 'baseline' && 'b460f1d8948e725331b34981cc2a563aeeae97fd' || github.sha }}
+          ref: ${{ inputs.build == 'baseline' && 'b460f1d8948e725331b34981cc2a563aeeae97fd' || needs.checks.outputs.source }}
           submodules: recursive
           persist-credentials: false
 
@@ -75,7 +116,7 @@ jobs:
         working-directory: client
         run: |
           set -euo pipefail
-          git rev-parse HEAD
+          echo "Swiftgram source $(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
           XCODE=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select --switch "/Applications/Xcode_${XCODE}.app/Contents/Developer"
           xcodebuild -version
@@ -111,6 +152,7 @@ jobs:
           "$tool" a -tzip -mem=AES256 -mx=0 "-p$PASSWORD" Swiftgram.zip Swiftgram.ipa
           "$tool" t "-p$PASSWORD" Swiftgram.zip
           mv Swiftgram.ipa "$RUNNER_TEMP/Swiftgram.ipa"
+          echo 'Swiftgram.zip contains Swiftgram.ipa. Extract with your SWIFTGRAM_IPA_PASSWORD (AES-256).' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Swiftgram
         if: inputs.build == 'personal'
