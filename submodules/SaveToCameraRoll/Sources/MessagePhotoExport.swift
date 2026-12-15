@@ -1,7 +1,5 @@
 import AccountContext
-import DeviceAccess
 import Foundation
-import Photos
 import SwiftSignalKit
 import TelegramCore
 
@@ -12,7 +10,7 @@ public func canExportMessageMedia(_ message: EngineRawMessage, peerProtected: Bo
     return PhotoExportPolicy(
         protected: peerProtected || message.isCopyProtected() || message.containsSecretMedia,
         hasTimer: message.minAutoremoveOrClearTimeout != nil,
-        ephemeral: message.isEphemeral,
+        ephemeral: message.isEphemeral || message.activeEphemeralReplacementMessage != nil,
         expired: message.media.contains { $0 is TelegramMediaExpiredContent },
         paid: message.paidContent != nil,
         invoice: message.media.contains { $0 is TelegramMediaInvoice }
@@ -22,6 +20,14 @@ public func canExportMessageMedia(_ message: EngineRawMessage, peerProtected: Bo
 /// Only return the attachment selected by the user. Do not substitute a thumbnail or an album neighbor.
 public func exportablePhotoReference(_ message: EngineRawMessage, peerProtected: Bool, selected: AnyMediaReference? = nil) -> AnyMediaReference? {
     guard canExportMessageMedia(message, peerProtected: peerProtected) else { return nil }
+    // HLS options are actual alternative video resources of the chosen attachment.
+    if let selected, let variant = selected.media as? TelegramMediaFile, variant.isVideo,
+       !variant.isSticker, !variant.isAnimated, message.effectiveMedia.contains(where: { media in
+           guard let base = media as? TelegramMediaFile, base.isVideo, !base.isSticker else { return false }
+           return base.alternativeRepresentations.contains { $0.isEqual(to: variant) }
+       }) {
+        return .message(message: MessageReference(message), media: variant)
+    }
     let candidates = message.effectiveMedia.filter { media in
         if let selected, !media.isEqual(to: selected.media) { return false }
         if let image = media as? TelegramMediaImage {
@@ -37,7 +43,7 @@ public func exportablePhotoReference(_ message: EngineRawMessage, peerProtected:
 
 /// Revalidate against local Telegram state before fetching and after the system permission prompt.
 /// A completion without a successful Photos write (including a failed fetch) is a failure.
-public func saveMessageToPhotos(context: AccountContext, id: EngineMessage.Id, reference: AnyMediaReference) -> Signal<Bool, NoError> {
+public func saveMessageToPhotos(context: AccountContext, id: EngineMessage.Id, reference: AnyMediaReference, progress: ((Float) -> Void)? = nil) -> Signal<Bool, NoError> {
     func allowed() -> Signal<Bool, NoError> {
         return context.engine.data.get(
             TelegramEngine.EngineData.Item.Messages.Message(id: id),
@@ -52,71 +58,21 @@ public func saveMessageToPhotos(context: AccountContext, id: EngineMessage.Id, r
     return allowed()
     |> mapToSignal { permitted -> Signal<Bool, NoError> in
         guard permitted else { return .single(false) }
-        return fetchMediaData(context: context, userLocation: .peer(id.peerId), mediaReference: reference, completeOnError: true)
-        |> filter { state, _ in
-            if case let .data(data) = state { return data.isComplete }
-            return false
+        var video: AnyMediaReference?
+        if let image = reference.media as? TelegramMediaImage, let paired = image.video,
+           case let .message(messageReference, _) = reference {
+            video = .message(message: messageReference, media: paired)
         }
-        |> take(1)
+        return saveToCameraRoll(context: context, userLocation: .peer(id.peerId), customUserContentType: nil, mediaReference: reference, video: video, validate: allowed)
         |> deliverOnMainQueue
-        |> mapToSignal { state, isImage -> Signal<Bool, NoError> in
-            guard case let .data(data) = state else { return .single(false) }
-            let permission = Signal<Bool, NoError> { subscriber in
-                DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { c, a in
-                    context.sharedContext.presentGlobalController(c, a)
-                }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
-                    subscriber.putNext(authorized)
-                    subscriber.putCompletion()
-                })
-                return EmptyDisposable
+        |> mapToSignal { event -> Signal<Bool, NoError> in
+            switch event {
+            case let .progress(value):
+                progress?(value)
+                return .complete()
+            case let .finished(success):
+                return .single(success)
             }
-            return permission
-            |> mapToSignal { granted -> Signal<Bool, NoError> in
-                return granted ? allowed() : .single(false)
-            }
-            |> mapToSignal { stillAllowed -> Signal<Bool, NoError> in
-                guard stillAllowed else { return .single(false) }
-                return Signal { subscriber in
-                    saveOriginalToPhotos(path: data.path, isImage: isImage) { success in
-                        subscriber.putNext(success)
-                        subscriber.putCompletion()
-                    }
-                    return EmptyDisposable
-                }
-            }
-        }
-    }
-    |> then(.single(false))
-    |> take(1)
-}
-
-/// Share the original-byte writer with saveToCameraRoll. No UIImage round trip or video export session.
-func saveOriginalToPhotos(path: String, isImage: Bool, completion: @escaping (Bool) -> Void) {
-    DispatchQueue.global(qos: .userInitiated).async {
-        let source = URL(fileURLWithPath: path)
-        if isImage {
-            guard let bytes = try? Data(contentsOf: source, options: .mappedIfSafe), !bytes.isEmpty else {
-                completion(false)
-                return
-            }
-            PHPhotoLibrary.shared().performChanges({
-                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: bytes, options: nil)
-            }, completionHandler: { success, _ in completion(success) })
-        } else {
-            let video = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
-            do {
-                try FileManager.default.copyItem(at: source, to: video)
-            } catch {
-                try? FileManager.default.removeItem(at: video)
-                completion(false)
-                return
-            }
-            PHPhotoLibrary.shared().performChanges({
-                PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: video, options: nil)
-            }, completionHandler: { success, _ in
-                try? FileManager.default.removeItem(at: video)
-                completion(success)
-            })
         }
     }
 }

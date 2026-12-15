@@ -372,7 +372,7 @@ func updatedChatEditInterfaceMessageState(context: AccountContext, state: ChatPr
 
 private func ephemeralReplacementContextMenuItems(chatPresentationInterfaceState: ChatPresentationInterfaceState, context: AccountContext, message: EngineRawMessage, controllerInteraction: ChatControllerInteraction, interfaceInteraction: ChatPanelInterfaceInteraction) -> Signal<ContextController.Items, NoError> {
     let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-    let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+    let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected() || message.containsSecretMedia || message.minAutoremoveOrClearTimeout != nil
     let replacementMessage = message.activeEphemeralReplacementMessage
 
     var richMessageInstantPage: InstantPage?
@@ -1361,7 +1361,10 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()
+        let temporaryMedia = (message.minAutoremoveOrClearTimeout != nil || message.isEphemeral) && message.effectiveMedia.contains {
+            $0 is TelegramMediaImage || $0 is TelegramMediaFile
+        }
+        let isCopyProtected = chatPresentationInterfaceState.copyProtectionEnabled || message.isCopyProtected() || temporaryMedia || message.containsSecretMedia
         if !messageText.isEmpty || richMessageMarkdown != nil || (resourceAvailable && isImage) || diceEmoji != nil {
             if !isExpired {
                 if !isPoll {
@@ -1517,7 +1520,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if let reference = exportablePhotoReference(message, peerProtected: isCopyProtected) {
+        if (!selectAll || messages.count == 1), let reference = exportablePhotoReference(message, peerProtected: isCopyProtected) {
             let messageId = message.id
             actions.append(.action(ContextMenuActionItem(text: "Сохранить в Фото", icon: { theme in
                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
@@ -2757,6 +2760,9 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                     }
                 }
                 
+                if message.minAutoremoveOrClearTimeout != nil || message.isEphemeral || message.activeEphemeralReplacementMessage != nil {
+                    isExternalShareProtected = true
+                }
                 if message.isCopyProtected() || message.containsSecretMedia {
                     isCopyProtected = true
                 }
@@ -2977,7 +2983,7 @@ func chatAvailableMessageActionsImpl(engine: TelegramEngine, accountPeerId: Engi
                 }
             }
             
-            if !isShareProtected && !isExternalShareProtected {
+            if !isCopyProtected && !isShareProtected && !isExternalShareProtected {
                 optionsMap[id]!.insert(.externalShare)
             }
         }

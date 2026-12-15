@@ -363,7 +363,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
     }
     
     private func setupImageRecognition(_ generate: @escaping (TransformImageArguments) -> DrawingContext?, dimensions: PixelDimensions) {
-        guard let message = self.message, !message.isCopyProtected() && message.paidContent == nil else {
+        guard let message = self.message, !self.isSecret, canExportMessageMedia(message, peerProtected: self.peerIsCopyProtected) else {
             return
         }
         let displaySize = dimensions.cgSize.fitted(CGSize(width: 1280.0, height: 1280.0)).dividedByScreenScale().integralFloor

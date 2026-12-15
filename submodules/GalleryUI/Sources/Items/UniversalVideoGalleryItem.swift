@@ -3717,7 +3717,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 items.append(contentsOf: sgVideoControlItems)
                 //
 
-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !item.isSecret, canExportMessageMedia(message, peerProtected: item.peerIsCopyProtected) {
+                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !item.isSecret,
+                   let selected = exportablePhotoReference(message, peerProtected: item.peerIsCopyProtected, selected: .message(message: MessageReference(message), media: file)) {
                     if !sgVideoControlItems.isEmpty { // MARK: Swiftgram
                         items.append(.separator)
                     }
@@ -3799,17 +3800,17 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                         let stringSaving = self.presentationData.strings.Story_TooltipSaving
                                         let stringSaved = self.presentationData.strings.Story_TooltipSaved
                                         
-                                        let saveFileReference: AnyMediaReference = qualityFile.abstract
-                                        let saveSignal = SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: saveFileReference)
-                                        
+                                        let saveSignal = saveMessageToPhotos(context: self.context, id: message.id, reference: qualityFile.abstract, progress: { [weak saveScreen] progress in
+                                            saveScreen?.content = .progress(stringSaving, progress)
+                                        })
                                         let disposable = (saveSignal
-                                        |> deliverOnMainQueue).start(next: { [weak saveScreen] progress in
-                                            guard let saveScreen else {
-                                                return
-                                            }
-                                            saveScreen.content = .progress(stringSaving, progress)
-                                        }, completed: { [weak saveScreen] in
-                                            guard let saveScreen else {
+                                        |> deliverOnMainQueue).start(next: { [weak self, weak saveScreen] success in
+                                            guard let saveScreen else { return }
+                                            guard success else {
+                                                saveScreen.dismiss()
+                                                if let self, let controller = self.galleryController() {
+                                                    controller.present(textAlertController(context: self.context, title: nil, text: "Не удалось сохранить в Фото", actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                                                }
                                                 return
                                             }
                                             saveScreen.content = .completion(stringSaved)
@@ -3817,7 +3818,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                                 saveScreen?.dismiss()
                                             })
                                         })
-                                        
+
                                         saveScreen.cancelled = {
                                             disposable.dispose()
                                         }
@@ -3844,7 +3845,6 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         } else {
                             c?.dismiss(result: .default, completion: nil)
                             
-                            let selected = AnyMediaReference.message(message: MessageReference(message), media: file)
                             let _ = (saveMessageToPhotos(context: self.context, id: message.id, reference: selected)
                             |> deliverOnMainQueue).startStandalone(next: { [weak self] success in
                                 guard let self, let controller = self.galleryController() else { return }
@@ -3882,28 +3882,24 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     })))
                 }
                 
-                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !item.isSecret, canExportMessageMedia(message, peerProtected: item.peerIsCopyProtected) {
+                if let (message, _, _) = strongSelf.contentInfo(), !item.isSecret,
+                   let reference = exportablePhotoReference(message, peerProtected: item.peerIsCopyProtected),
+                   reference.media is TelegramMediaImage {
                     let context = strongSelf.context
-                    var videoReference: AnyMediaReference?
-                    if let video = image.video {
-                        videoReference = .message(message: MessageReference(message), media: video)
-                    }
-                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_SaveImage, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
+                    let messageId = message.id
+                    items.append(.action(ContextMenuActionItem(text: "Сохранить в Фото", icon: { theme in
+                        generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor)
+                    }, action: { [weak self] _, f in
                         f(.default)
-                        
-                        let _ = (SaveToCameraRoll.saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: image), video: videoReference)
-                        |> deliverOnMainQueue).start(completed: { [weak self] in
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            guard let controller = strongSelf.galleryController() else {
-                                return
-                            }
-                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved), elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                        let _ = (saveMessageToPhotos(context: context, id: messageId, reference: reference)
+                        |> deliverOnMainQueue).startStandalone(next: { [weak self] success in
+                            guard let self, let controller = self.galleryController() else { return }
+                            let content: UndoOverlayContent = success ? .mediaSaved(text: "Сохранено в Фото") : .info(title: nil, text: "Не удалось сохранить в Фото", timeout: nil, customUndoText: nil)
+                            controller.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: true, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
                         })
                     })))
                 }
-                                
+
                 // MARK: Swiftgram
                 
                 if let (message, _, _) = strongSelf.contentInfo() {

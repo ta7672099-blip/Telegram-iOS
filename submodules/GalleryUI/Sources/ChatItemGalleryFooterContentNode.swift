@@ -17,6 +17,7 @@ import LocalizedPeerData
 import TextSelectionNode
 import UrlEscaping
 import UndoUI
+import SaveToCameraRoll
 import ManagedAnimationNode
 import TelegramUniversalVideoContent
 import InvisibleInkDustNode
@@ -885,7 +886,7 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
         }
         var canFullscreen = false
         var canDelete: Bool
-        var canShare = message.minAutoremoveOrClearTimeout == nil && !message.isEphemeral && !message.containsSecretMedia && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
+        var canShare = !message.containsSecretMedia && !Namespaces.Message.allNonRegular.contains(message.id.namespace) && message.adAttribute == nil
                 
         var canEdit = false
         var isImage = false
@@ -965,6 +966,10 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             canEdit = false
         }
         
+        if message.media.contains(where: { $0 is TelegramMediaImage || $0 is TelegramMediaFile || $0 is TelegramMediaExpiredContent }),
+           !canExportMessageMedia(message, peerProtected: peerIsCopyProtected) {
+            canShare = false
+        }
         if message.isCopyProtected() || peerIsCopyProtected || message.paidContent != nil {
             canShare = false
             canEdit = false
