@@ -223,6 +223,36 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     var historyNode: ChatHistoryListNodeImpl
     var blurredHistoryNode: ASImageNode?
     let historyNodeContainer: HistoryNodeContainer
+    private var snowView: ChatSnowView?
+    var chatAppeared = false {
+        didSet { self.updateSnowVisibility() }
+    }
+
+    @objc private func updateSnowVisibility() {
+        guard self.isNodeLoaded else { return }
+        guard self.chatAppeared, self.isInFocus, !self.historyNodeContainer.isHidden, SGPersonalOption.snow.enabled else {
+            self.snowView?.removeFromSuperview()
+            self.snowView = nil
+            return
+        }
+        if self.snowView == nil {
+            let snow = ChatSnowView(viewport: { [weak self] parent in
+                guard let self else { return .zero }
+                return parent.convert(self.frameForVisibleArea(), from: self.view)
+            }, visibleBubbles: { [weak self] in
+                var result: [(UInt32, CALayer)] = []
+                self?.historyNode.forEachVisibleItemNode { node in
+                    guard let bubble = node as? ChatMessageBubbleItemNode,
+                          let id = bubble.item?.message.stableId, let layer = bubble.snowLandingLayer else { return }
+                    result.append((id, layer))
+                }
+                return result
+            })
+            self.snowView = snow
+            self.historyNodeContainer.view.insertSubview(snow, at: 0)
+            snow.visible = true
+        }
+    }
     private(set) var loadingNode: ChatLoadingNode
     
     private var isLoadingValue: Bool = false
@@ -1103,6 +1133,8 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     
     override func didLoad() {
         super.didLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(self.updateSnowVisibility), name: SGPersonalOption.snow.changed, object: nil)
+        self.updateSnowVisibility()
         
         let recognizer = WindowPanRecognizer(target: nil, action: nil)
         recognizer.cancelsTouchesInView = false
@@ -1205,6 +1237,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     private var isInFocus: Bool = false
     func inFocusUpdated(isInFocus: Bool) {
         self.isInFocus = isInFocus
+        self.updateSnowVisibility()
         
         if let inputNode = self.inputNode as? ChatEntityKeyboardInputNode {
             inputNode.simulateUpdateLayout(isVisible: isInFocus)
@@ -3953,6 +3986,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 }
                 self.restrictedNode?.setup(title: "", text: processedPeerRestrictionText(restrictionText))
                 self.historyNodeContainer.isHidden = true
+                self.updateSnowVisibility()
                 self.navigateButtons.isHidden = true
                 self.loadingNode.isHidden = true
                 self.loadingPlaceholderNode?.isHidden = true
@@ -3962,6 +3996,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                 self.restrictedNode = nil
                 restrictedNode.removeFromSupernode()
                 self.historyNodeContainer.isHidden = false
+                self.updateSnowVisibility()
                 self.navigateButtons.isHidden = false
                 self.loadingNode.isHidden = false
                 self.emptyNode?.isHidden = false

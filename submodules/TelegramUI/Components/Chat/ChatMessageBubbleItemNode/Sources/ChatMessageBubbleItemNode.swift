@@ -8982,6 +8982,15 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         return false
     }
     
+    /// Only actual bubble backgrounds are landing surfaces. Never attach to a text or controls layer.
+    public var snowLandingLayer: CALayer? {
+        guard !self.isHidden, self.alpha > 0, !self.backgroundNode.isHidden,
+              let type = self.backgroundNode.type, let item = self.item,
+              !item.bubbleStyle.isBubbleless, !self.isServiceLikeMessage() else { return nil }
+        if case .none = type { return nil }
+        return self.backgroundNode.layer
+    }
+
     override public func contentFrame() -> CGRect {
         return self.backgroundNode.frame
     }

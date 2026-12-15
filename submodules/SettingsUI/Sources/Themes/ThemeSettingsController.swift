@@ -23,8 +23,10 @@ import ThemeAccentColorScreen
 import WallpaperGridScreen
 import PeerNameColorItem
 import DeviceModel
+import SGSimpleSettings
 
 private final class ThemeSettingsControllerArguments {
+    let personalOptionsUpdated = ValuePromise<Bool>(false)
     let context: AccountContext
     let selectTheme: (PresentationThemeReference) -> Void
     let openThemeSettings: () -> Void
@@ -98,6 +100,7 @@ private enum ThemeSettingsControllerSection: Int32 {
     case icon
     case powerSaving
     case other
+    case newYear
 }
 
 public enum ThemeSettingsEntryTag: ItemListItemTag {
@@ -143,6 +146,8 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
     case sendWithCmdEnter(PresentationTheme, String, Bool)
     case showNextMediaOnTap(PresentationTheme, String, Bool)
     case showNextMediaOnTapInfo(PresentationTheme, String)
+    case newYearHeader(PresentationTheme)
+    case personalOption(PresentationTheme, SGPersonalOption, Bool)
     
     var section: ItemListSectionId {
         switch self {
@@ -156,7 +161,9 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 return ThemeSettingsControllerSection.icon.rawValue
             case .powerSaving, .stickersAndEmoji:
                 return ThemeSettingsControllerSection.message.rawValue
-            case .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
+            case .newYearHeader, .personalOption(_, .hats, _), .personalOption(_, .snow, _):
+                return ThemeSettingsControllerSection.newYear.rawValue
+            case .personalOption(_, .deletionMarkers, _), .otherHeader, .sendWithCmdEnter, .showNextMediaOnTap, .showNextMediaOnTapInfo:
                 return ThemeSettingsControllerSection.other.rawValue
         }
     }
@@ -201,11 +208,27 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
             return 17
         case .showNextMediaOnTapInfo:
             return 18
+        case .personalOption(_, .deletionMarkers, _):
+            return 19
+        case .newYearHeader:
+            return 20
+        case .personalOption(_, .hats, _):
+            return 21
+        case .personalOption(_, .snow, _):
+            return 22
         }
     }
     
     static func ==(lhs: ThemeSettingsControllerEntry, rhs: ThemeSettingsControllerEntry) -> Bool {
         switch lhs {
+            case let .newYearHeader(theme):
+                if case let .newYearHeader(other) = rhs { return theme === other }
+                return false
+            case let .personalOption(theme, option, enabled):
+                if case let .personalOption(otherTheme, otherOption, otherEnabled) = rhs {
+                    return theme === otherTheme && option == otherOption && enabled == otherEnabled
+                }
+                return false
             case let .chatPreview(lhsTheme, lhsWallpaper, lhsFontSize, lhsChatBubbleCorners, lhsStrings, lhsTimeFormat, lhsNameOrder, lhsItems):
                 if case let .chatPreview(rhsTheme, rhsWallpaper, rhsFontSize, rhsChatBubbleCorners, rhsStrings, rhsTimeFormat, rhsNameOrder, rhsItems) = rhs, lhsTheme === rhsTheme, lhsWallpaper == rhsWallpaper, lhsFontSize == rhsFontSize, lhsChatBubbleCorners == rhsChatBubbleCorners, lhsStrings === rhsStrings, lhsTimeFormat == rhsTimeFormat, lhsNameOrder == rhsNameOrder, lhsItems == rhsItems {
                     return true
@@ -408,6 +431,19 @@ private enum ThemeSettingsControllerEntry: ItemListNodeEntry {
                 return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: value, sectionId: self.section, style: .blocks, updated: { value in
                     arguments.toggleShowNextMediaOnTap(value)
                 }, tag: ThemeSettingsEntryTag.tapForNextMedia)
+            case .newYearHeader:
+                return ItemListSectionHeaderItem(presentationData: presentationData, text: "Новогодняя тема", sectionId: self.section)
+            case let .personalOption(_, option, enabled):
+                let title: String
+                switch option {
+                case .hats: title = "Шапочки на аватарках"
+                case .snow: title = "Снег в чате"
+                case .deletionMarkers: title = "Отмечать удалённые сообщения"
+                }
+                return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: enabled, sectionId: self.section, style: .blocks, updated: { value in
+                    option.enabled = value
+                    arguments.personalOptionsUpdated.set(value)
+                })
             case let .showNextMediaOnTapInfo(_, text):
                 return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         }
@@ -517,6 +553,10 @@ private func themeSettingsControllerEntries(
     }
     entries.append(.showNextMediaOnTap(presentationData.theme, strings.Appearance_ShowNextMediaOnTap, mediaSettings.showNextMediaOnTap))
     entries.append(.showNextMediaOnTapInfo(presentationData.theme, strings.Appearance_ShowNextMediaOnTapInfo))
+    entries.append(.personalOption(presentationData.theme, .deletionMarkers, SGPersonalOption.deletionMarkers.enabled))
+    entries.append(.newYearHeader(presentationData.theme))
+    entries.append(.personalOption(presentationData.theme, .hats, SGPersonalOption.hats.enabled))
+    entries.append(.personalOption(presentationData.theme, .snow, SGPersonalOption.snow.enabled))
     
     return entries
 }
@@ -1146,9 +1186,10 @@ public func themeSettingsController(context: AccountContext, focusOnItemTag: The
         removedThemeIndexesPromise.get(),
         animatedEmojiStickers,
         context.account.postbox.peerView(id: context.account.peerId),
-        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId))
+        context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: context.account.peerId)),
+        arguments.personalOptionsUpdated.get()
     )
-    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, sharedData, cloudThemes, availableAppIcons, currentAppIconName, removedThemeIndexes, animatedEmojiStickers, peerView, accountPeer, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
         let settings = sharedData.entries[ApplicationSpecificSharedDataKeys.presentationThemeSettings]?.get(PresentationThemeSettings.self) ?? PresentationThemeSettings.defaultSettings
         let chatSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.chatSettings]?.get(ChatSettings.self) ?? ChatSettings.defaultSettings
         let mediaSettings = sharedData.entries[ApplicationSpecificSharedDataKeys.mediaDisplaySettings]?.get(MediaDisplaySettings.self) ?? MediaDisplaySettings.defaultSettings

@@ -1476,6 +1476,28 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     private let communityAvatarShadowNode: ASImageNode
     private var communityAvatarBadgeBackgroundView: GlassBackgroundView?
     private var communityAvatarBadgeIconView: GlassBackgroundView.ContentImageView?
+    private var holidayHat: UIImageView?
+    private var holidayHatFrame: CGRect?
+
+    @objc private func updateHolidayHat() {
+        guard let frame = self.holidayHatFrame, SGPersonalOption.hats.enabled else {
+            self.holidayHat?.removeFromSuperview()
+            self.holidayHat = nil
+            return
+        }
+        let hat: UIImageView
+        if let current = self.holidayHat {
+            hat = current
+        } else {
+            hat = UIImageView(image: avatarHolidayHat)
+            hat.isUserInteractionEnabled = false
+            hat.accessibilityElementsHidden = true
+            self.avatarNode.view.addSubview(hat)
+            self.holidayHat = hat
+        }
+        hat.frame = frame
+    }
+
     public let avatarNode: AvatarNode
     var avatarIconView: ComponentHostView<Empty>?
     var avatarIconComponent: EmojiStatusComponent?
@@ -1955,6 +1977,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             let avatarTapRecognizer = UITapGestureRecognizer(target: self, action: #selector(self.avatarStoryTapGesture(_:)))
             self.avatarTapRecognizer = avatarTapRecognizer
             self.avatarNode.view.addGestureRecognizer(avatarTapRecognizer)
+            NotificationCenter.default.addObserver(self, selector: #selector(self.updateHolidayHat), name: SGPersonalOption.hats.changed, object: nil)
+            self.updateHolidayHat()
         }
     }
 
@@ -4556,6 +4580,19 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     transition.updatePosition(node: strongSelf.avatarNode, position: avatarFrame.offsetBy(dx: -avatarFrame.minX, dy: -avatarFrame.minY).center.offsetBy(dx: avatarScaleOffset, dy: 0.0))
                     transition.updateBounds(node: strongSelf.avatarNode, bounds: CGRect(origin: CGPoint(), size: avatarFrame.size))
                     transition.updateTransformScale(node: strongSelf.avatarNode, scale: avatarScale)
+
+                    // Anchor to the avatar itself so reveals, editing and inline scaling stay aligned.
+                    if useChatListLayout, case .chatList = item.index, case let .peer(peerData) = item.content,
+                       peerData.threadInfo == nil, !item.isSideListCompactPeerRow, avatarContentImageSpec == nil {
+                        let unit = avatarFrame.width / 60.0
+                        let topMargin = max(0.0, avatarFrame.minY - 1.0)
+                        strongSelf.holidayHatFrame = CGRect(x: 7 * unit, y: -min(9 * unit, topMargin), width: 34 * unit, height: 21.5 * unit)
+                    } else {
+                        strongSelf.holidayHatFrame = nil
+                    }
+                    if strongSelf.isNodeLoaded {
+                        strongSelf.updateHolidayHat()
+                    }
                     strongSelf.avatarNode.updateSize(size: avatarFrame.size)
                     strongSelf.updateVideoVisibility()
                     

@@ -6,7 +6,7 @@ import re
 
 
 def configuration(env):
-    if env["MODE"] == "baseline":
+    if env["MODE"] in {"baseline", "validation"}:
         api_id, api_hash = "0", ""
     elif env["MODE"] == "personal":
         api_id = env.get("TELEGRAM_API_ID", "")
