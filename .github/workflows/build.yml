@@ -1,109 +1,97 @@
-name: CI
+name: Swiftgram iPhone
+run-name: Swiftgram iPhone • ${{ inputs.build }} • ${{ github.ref_name }}
 
 on:
-  # push:
-  #   branches: [ master ]
-
   workflow_dispatch:
+    inputs:
+      build:
+        description: First run baseline, then personal
+        type: choice
+        required: true
+        default: baseline
+        options:
+          - baseline
+          - personal
+
+permissions:
+  contents: read
 
 jobs:
-  build:
-    runs-on: macos-13
-
+  iphone:
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MODE: ${{ inputs.build }}
+      VISIBILITY: ${{ github.event.repository.visibility }}
     steps:
-      - uses: actions/checkout@v2
+      - name: Fetch build tools at the selected revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: 'recursive'
-          fetch-depth: '0'
+          path: ci
+          sparse-checkout: .github/iphone
+          persist-credentials: false
 
-      - name: Set active Xcode path
-        run: |
-          XCODE_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["xcode"]);')
-          sudo xcode-select -s /Applications/Xcode_$XCODE_VERSION.app/Contents/Developer
-
-      - name: Create canonical source directory
-        run: |
-          set -x
-          sudo mkdir -p /Users/Shared
-          cp -R $GITHUB_WORKSPACE /Users/Shared/
-          mv /Users/Shared/$(basename $GITHUB_WORKSPACE) /Users/Shared/telegram-ios
-
-      - name: Build the App
-        run: |
-          set -x
-
-          # source code paths are included in the final binary, so we need to make them stable across builds
-          SOURCE_DIR=/Users/Shared/telegram-ios
-
-          # use canonical bazel root
-          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
-
-          cd $SOURCE_DIR
-
-          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
-
-          export APP_VERSION=$(cat versions.json | python3 -c 'import json,sys;obj=json.load(sys.stdin);print(obj["app"]);')
-          export COMMIT_COUNT=$(git rev-list --count HEAD)
-          export COMMIT_COUNT="$(($COMMIT_COUNT+$BUILD_NUMBER_OFFSET))"
-          export BUILD_NUMBER="$COMMIT_COUNT"
-          echo "BUILD_NUMBER=$(echo $BUILD_NUMBER)" >> $GITHUB_ENV
-          echo "APP_VERSION=$(echo $APP_VERSION)" >> $GITHUB_ENV
-
-          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
-          python3 -u build-system/Make/Make.py \
-            --bazelUserRoot="$BAZEL_USER_ROOT" \
-            build \
-            --configurationPath="build-system/appstore-configuration.json" \
-            --codesigningInformationPath=build-system/fake-codesigning \
-            --configuration=release_arm64 \
-            --buildNumber="$BUILD_NUMBER"
-
-          # collect ipa
-          OUTPUT_PATH="build/artifacts"
-          rm -rf "$OUTPUT_PATH"
-          mkdir -p "$OUTPUT_PATH"
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/Telegram.ipa; do
-            cp "$f" $OUTPUT_PATH/
-          done
-
-          # collect dsym
-          mkdir -p build/DSYMs
-          for f in bazel-out/applebin_ios-ios_arm*-opt-ST-*/bin/Telegram/*.dSYM; do
-            cp -R "$f" build/DSYMs/
-          done
-          zip -r "./$OUTPUT_PATH/Telegram.DSYMs.zip" build/DSYMs 1>/dev/null
-
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
+      - name: Prepare temporary configuration
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: build-${{ env.BUILD_NUMBER }}
-          release_name: Telegram ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          body: |
-            An unsigned build of Telegram for iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
-          draft: false
-          prerelease: false
+          TELEGRAM_API_ID: ${{ inputs.build == 'personal' && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ inputs.build == 'personal' && secrets.TELEGRAM_API_HASH || '' }}
+          SWIFTGRAM_IPA_PASSWORD: ${{ inputs.build == 'personal' && secrets.SWIFTGRAM_IPA_PASSWORD || '' }}
+        run: python3 ci/.github/iphone/configure.py
 
-      - name: Upload Release IPA
-        id: upload-release-ipa 
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch Swiftgram and pinned submodules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.ipa
-          asset_name: Telegram.ipa
-          asset_content_type: application/zip
+          path: client
+          ref: ${{ inputs.build == 'baseline' && 'b460f1d8948e725331b34981cc2a563aeeae97fd' || github.sha }}
+          submodules: recursive
+          persist-credentials: false
 
-      - name: Upload Release DSYM
-        id: upload-release-dsym 
-        uses: actions/upload-release-asset@v1
+      - name: Build unsigned release for iPhone
+        working-directory: client
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          XCODE=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select --switch "/Applications/Xcode_${XCODE}.app/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+          # Make.py parses --bazelArguments but does not forward it in this revision.
+          printf '\nbuild --features=disable_legacy_signing\nbuild --jobs=3\n' >> .bazelrc
+          python3 -u build-system/Make/Make.py build \
+            --configurationPath="$RUNNER_TEMP/iphone.json" \
+            --xcodeManagedCodesigning --disableProvisioningProfiles \
+            --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
+
+      - name: Verify iOS binaries and all six app extensions
+        working-directory: client
+        run: |
+          set -euo pipefail
+          ipa=bazel-bin/Telegram/Swiftgram.ipa
+          python3 ../ci/.github/iphone/verify.py "$ipa"
+          python3 build-system/Make/ICUImportCheck.py "$ipa"
+          mkdir -p ../artifacts
+          cp "$ipa" ../artifacts/Swiftgram.ipa
+          shasum -a 256 ../artifacts/Swiftgram.ipa | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Protect personal API credentials on public forks
+        if: inputs.build == 'personal' && github.event.repository.visibility != 'private'
+        working-directory: artifacts
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "${#PASSWORD}" -ge 16
+          tool=$(command -v 7z || command -v 7zz)
+          "$tool" a -tzip -mem=AES256 -mx=0 "-p$PASSWORD" Swiftgram.zip Swiftgram.ipa
+          "$tool" t "-p$PASSWORD" Swiftgram.zip
+          mv Swiftgram.ipa "$RUNNER_TEMP/Swiftgram.ipa"
+
+      - name: Upload Swiftgram
+        if: inputs.build == 'personal'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: /Users/Shared/telegram-ios/build/artifacts/Telegram.DSYMs.zip
-          asset_name: Telegram.DSYMs.zip
-          asset_content_type: application/zip
+          path: artifacts/${{ github.event.repository.visibility == 'private' && 'Swiftgram.ipa' || 'Swiftgram.zip' }}
+          archive: false
+          retention-days: 7
+          if-no-files-found: error
