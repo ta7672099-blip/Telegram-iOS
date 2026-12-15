@@ -1517,36 +1517,22 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             }
         }
         
-        if resourceAvailable, !message.containsSecretMedia && !isCopyProtected {
-            var mediaReference: AnyMediaReference?
-            var isVideo = false
-            for media in message.effectiveMedia {
-                if let image = media as? TelegramMediaImage, let _ = largestImageRepresentation(image.representations) {
-                    mediaReference = ImageMediaReference.standalone(media: image).abstract
-                    break
-                } else if let file = media as? TelegramMediaFile, file.isVideo {
-                    mediaReference = FileMediaReference.standalone(media: file).abstract
-                    isVideo = true
-                    break
-                }
-            }
-            if let mediaReference = mediaReference {
-                actions.append(.action(ContextMenuActionItem(text: isVideo ? chatPresentationInterfaceState.strings.Gallery_SaveVideo : chatPresentationInterfaceState.strings.Gallery_SaveImage, icon: { theme in
-                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
-                }, action: { _, f in
-                    let _ = (saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: mediaReference)
-                             |> deliverOnMainQueue).startStandalone(completed: {
-                        Queue.mainQueue().after(0.2) {
-                            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
-                            controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: isVideo ? presentationData.strings.Gallery_VideoSaved : presentationData.strings.Gallery_ImageSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
-                        }
-                    })
-                    f(.default)
-                })))
-                if !SGSimpleSettings.shared.contextShowSaveMedia { sgActions.append(actions.removeLast()) } // MARK: Swiftgram
-            }
+        if let reference = exportablePhotoReference(message, peerProtected: isCopyProtected) {
+            let messageId = message.id
+            actions.append(.action(ContextMenuActionItem(text: "Сохранить в Фото", icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
+            }, action: { _, f in
+                f(.default)
+                let _ = (saveMessageToPhotos(context: context, id: messageId, reference: reference)
+                |> deliverOnMainQueue).startStandalone(next: { success in
+                    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+                    let content: UndoOverlayContent = success ? .mediaSaved(text: "Сохранено в Фото") : .info(title: nil, text: "Не удалось сохранить в Фото", timeout: nil, customUndoText: nil)
+                    controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return true }), nil)
+                })
+            })))
+            if !SGSimpleSettings.shared.contextShowSaveMedia { sgActions.append(actions.removeLast()) }
         }
-        
+
         var downloadableMediaResourceInfos: [String] = []
         for media in message.effectiveMedia {
             if let file = media as? TelegramMediaFile {

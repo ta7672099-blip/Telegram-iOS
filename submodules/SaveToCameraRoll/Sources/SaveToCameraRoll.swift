@@ -14,7 +14,7 @@ public enum FetchMediaDataState {
     case data(EngineMediaResource.ResourceData)
 }
 
-public func fetchMediaData(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, forceVideo: Bool = false) -> Signal<(FetchMediaDataState, Bool), NoError> {
+public func fetchMediaData(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, forceVideo: Bool = false, completeOnError: Bool = false) -> Signal<(FetchMediaDataState, Bool), NoError> {
     var resource: TelegramMediaResource?
     var isImage = true
     var fileExtension: String?
@@ -60,7 +60,9 @@ public func fetchMediaData(context: AccountContext, userLocation: MediaResourceU
                 reference: mediaReference.resourceReference(resource),
                 userLocation: userLocation,
                 userContentType: userContentType
-            ).start()
+            ).start(error: { _ in
+                if completeOnError { subscriber.putCompletion() }
+            })
             let status = context.engine.resources.status(resource: engineResource).start(next: { status in
                 switch status {
                     case .Local:
@@ -176,24 +178,10 @@ public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourc
                             })
                         }
                     } else {
-                        PHPhotoLibrary.shared().performChanges({
-                            if isImage {
-                                if let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
-                                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: imageData, options: nil)
-                                }
-                            } else {
-                                if let _ = try? FileManager.default.copyItem(atPath: mainData.path, toPath: tempVideoPath) {
-                                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: URL(fileURLWithPath: tempVideoPath))
-                                }
-                            }
-                        }, completionHandler: { _, error in
-                            if let error {
-                                print("\(error)")
-                            }
-                            let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
-                            subscriber.putNext(1.0)
+                        saveOriginalToPhotos(path: mainData.path, isImage: isImage) { success in
+                            if success { subscriber.putNext(1.0) }
                             subscriber.putCompletion()
-                        })
+                        }
                     }
                 })
 

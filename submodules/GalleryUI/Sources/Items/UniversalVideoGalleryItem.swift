@@ -3717,11 +3717,11 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 items.append(contentsOf: sgVideoControlItems)
                 //
 
-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !item.peerIsCopyProtected && message.paidContent == nil {
+                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !item.isSecret, canExportMessageMedia(message, peerProtected: item.peerIsCopyProtected) {
                     if !sgVideoControlItems.isEmpty { // MARK: Swiftgram
                         items.append(.separator)
                     }
-                    items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] c, _ in
+                    items.append(.action(ContextMenuActionItem(text: item.content is HLSVideoContent ? strongSelf.presentationData.strings.Gallery_MenuSaveToGallery : "Сохранить в Фото", icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] c, _ in
                         guard let self else {
                             c?.dismiss(result: .default, completion: nil)
                             return
@@ -3844,25 +3844,13 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         } else {
                             c?.dismiss(result: .default, completion: nil)
                             
-                            switch self.fetchStatus {
-                            case .Local:
-                                let _ = (SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: file))
-                                |> deliverOnMainQueue).start(completed: { [weak self] in
-                                    guard let self else {
-                                        return
-                                    }
-                                    guard let controller = self.galleryController() else {
-                                        return
-                                    }
-                                    controller.present(UndoOverlayController(presentationData: self.presentationData, content: .mediaSaved(text: self.presentationData.strings.Gallery_VideoSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
-                                })
-                            default:
-                                guard let controller = self.galleryController() else {
-                                    return
-                                }
-                                controller.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Gallery_WaitForVideoDownoad, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {
-                                })]), in: .window(.root))
-                            }
+                            let selected = AnyMediaReference.message(message: MessageReference(message), media: file)
+                            let _ = (saveMessageToPhotos(context: self.context, id: message.id, reference: selected)
+                            |> deliverOnMainQueue).startStandalone(next: { [weak self] success in
+                                guard let self, let controller = self.galleryController() else { return }
+                                let content: UndoOverlayContent = success ? .mediaSaved(text: "Сохранено в Фото") : .info(title: nil, text: "Не удалось сохранить в Фото", timeout: nil, customUndoText: nil)
+                                controller.present(UndoOverlayController(presentationData: self.presentationData, content: content, elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
+                            })
                         }
                     })))
                 }
@@ -3894,7 +3882,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     })))
                 }
                 
-                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !message.isCopyProtected() && !item.peerIsCopyProtected && message.paidContent == nil {
+                if let (message, _, _) = strongSelf.contentInfo(), let image = message.effectiveMedia.first(where: { $0 is TelegramMediaImage }) as? TelegramMediaImage, !item.isSecret, canExportMessageMedia(message, peerProtected: item.peerIsCopyProtected) {
                     let context = strongSelf.context
                     var videoReference: AnyMediaReference?
                     if let video = image.video {
