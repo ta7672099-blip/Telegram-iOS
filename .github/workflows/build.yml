@@ -26,9 +26,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: .github/iphone
+          sparse-checkout: |
+            .github/iphone
+            Swiftgram/SGSimpleSettings/Sources
+            submodules/TelegramUI/Sources
+            submodules/SaveToCameraRoll/Sources
           persist-credentials: false
       - run: python3 -B -m unittest discover -s .github/iphone
+      - run: bash .github/iphone/test.sh
       - name: Check personal build settings
         if: inputs.build == 'personal' || inputs.build == 'preflight'
         env:
