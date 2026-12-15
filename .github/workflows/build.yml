@@ -12,12 +12,37 @@ on:
         options:
           - baseline
           - personal
+          - preflight
 
 permissions:
   contents: read
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/iphone
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/iphone
+      - name: Check personal build settings
+        if: inputs.build != 'baseline'
+        env:
+          HAS_ID: ${{ secrets.TELEGRAM_API_ID != '' }}
+          HAS_HASH: ${{ secrets.TELEGRAM_API_HASH != '' }}
+          HAS_PASSWORD: ${{ github.event.repository.visibility == 'private' || secrets.SWIFTGRAM_IPA_PASSWORD != '' }}
+        run: |
+          missing=0
+          if [[ "$HAS_ID" != true ]]; then echo "::error::Set TELEGRAM_API_ID in Actions secrets"; missing=1; fi
+          if [[ "$HAS_HASH" != true ]]; then echo "::error::Set TELEGRAM_API_HASH in Actions secrets"; missing=1; fi
+          if [[ "$HAS_PASSWORD" != true ]]; then echo "::error::Set SWIFTGRAM_IPA_PASSWORD in Actions secrets"; missing=1; fi
+          exit "$missing"
+
   iphone:
+    if: inputs.build != 'preflight'
+    needs: checks
     runs-on: xcode-27
     timeout-minutes: 360
     env:
