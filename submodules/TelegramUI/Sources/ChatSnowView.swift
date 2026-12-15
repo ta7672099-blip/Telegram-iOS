@@ -62,11 +62,7 @@ final class ChatSnowView: UIView {
         if self.link == nil {
             self.lastTime = CACurrentMediaTime()
             let link = CADisplayLink(target: self.driver, selector: #selector(Driver.advance))
-            if #available(iOS 15.0, *) {
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
-            } else {
-                link.preferredFramesPerSecond = 30
-            }
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 20, maximum: 30, preferred: 30)
             link.add(to: .main, forMode: .common)
             self.link = link
         }

@@ -1,5 +1,4 @@
 import Foundation
-import SGSimpleSettings
 import UIKit
 import Postbox
 import TelegramCore
@@ -65,6 +64,7 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
 
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
+    showDeletionMarkers: Bool,
     context: AccountContext,
     location: ChatLocation,
     subject: ChatControllerSubject?,
@@ -887,14 +887,14 @@ func chatHistoryEntriesForView(
     
     // A missing row can also mean pagination, filtering, local undo or album regrouping.
     // Require a previously rendered ordinary message AND a confirmed remote deletion.
-    if SGPersonalOption.deletionMarkers.enabled, groupMessages, subject == nil, view.tag == nil,
+    if showDeletionMarkers, groupMessages, subject == nil, view.tag == nil,
        case let .peer(peerId) = location, peerId.namespace != Namespaces.Peer.SecretChat,
        !view.isLoading, !view.isAnchorOnlyWhileLoading {
         var eligible = Set<MessageIndex>()
         for case let .MessageEntry(message, _, _, _, _, _) in entries {
             guard message.id.peerId == peerId, message.id.namespace == Namespaces.Message.Cloud,
                   message.id.id > 0, message.groupingKey == nil, message.adAttribute == nil,
-                  message.minAutoremoveOrClearTimeout == nil, !message.isEphemeral,
+                  message.minAutoremoveOrClearTimeout == nil, !message.isEphemeral, message.activeEphemeralReplacementMessage == nil,
                   !message.media.contains(where: { $0 is TelegramMediaExpiredContent || $0 is TelegramMediaAction }),
                   let peer = message.peers[peerId] else { continue }
             if let channel = peer as? TelegramChannel {
