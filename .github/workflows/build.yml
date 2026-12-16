@@ -5,12 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       build:
-        description: baseline = stock b460f1d894, personal = IPA from the personal branch
+        description: baseline = stock, test = development IPA without secrets, personal = IPA with your keys
         type: choice
         required: true
         default: baseline
         options:
           - baseline
+          - test
           - personal
           - preflight
           - visual
@@ -98,6 +99,14 @@ jobs:
           sparse-checkout: .github/iphone
           persist-credentials: false
 
+      - name: Fetch Telegram's published development example for test builds
+        if: inputs.build == 'test'
+        run: |
+          curl --fail --silent --show-error --retry 3 \
+            https://raw.githubusercontent.com/telegramdesktop/tdesktop/dfb6feeb3d4fcfd7f956c89ab9b2519ae01eeea3/Telegram/cmake/telegram_options.cmake \
+            --output "$RUNNER_TEMP/telegram_options.cmake"
+          echo 'Only for development. The public Telegram test API is severely rate limited. Login may fail. Do not distribute.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Prepare temporary configuration
         env:
           TELEGRAM_API_ID: ${{ inputs.build == 'personal' && secrets.TELEGRAM_API_ID || '' }}
@@ -156,10 +165,10 @@ jobs:
           echo 'Swiftgram.zip contains Swiftgram.ipa. Extract with your SWIFTGRAM_IPA_PASSWORD (AES-256).' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Swiftgram
-        if: inputs.build == 'personal'
+        if: inputs.build == 'personal' || inputs.build == 'test'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: artifacts/${{ github.event.repository.visibility == 'private' && 'Swiftgram.ipa' || 'Swiftgram.zip' }}
+          path: artifacts/${{ (inputs.build == 'test' || github.event.repository.visibility == 'private') && 'Swiftgram.ipa' || 'Swiftgram.zip' }}
           archive: false
           retention-days: 7
           if-no-files-found: error
