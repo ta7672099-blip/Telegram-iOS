@@ -8,7 +8,7 @@ on:
         description: baseline = stock, test = development IPA without secrets, personal = IPA with your keys
         type: choice
         required: true
-        default: baseline
+        default: test
         options:
           - baseline
           - test
@@ -85,7 +85,7 @@ jobs:
   iphone:
     if: inputs.build != 'preflight' && inputs.build != 'visual'
     needs: checks
-    runs-on: xcode-27
+    runs-on: ${{ inputs.build == 'test' && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 360
     env:
       MODE: ${{ inputs.build }}
@@ -121,6 +121,24 @@ jobs:
           ref: ${{ inputs.build == 'baseline' && 'b460f1d8948e725331b34981cc2a563aeeae97fd' || needs.checks.outputs.source }}
           submodules: recursive
           persist-credentials: false
+
+      - name: Select the Intel host tools for the experimental test build
+        if: inputs.build == 'test'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          python3 - <<'PYTHON'
+          import json, pathlib
+          path = pathlib.Path('versions.json')
+          versions = json.loads(path.read_text())
+          assert versions["bazel"].split(":")[0] == "9.2.0"
+          # SHA-256 of bazel-9.2.0-darwin-x86_64 from the official release.
+          versions.update(xcode="26.6", macos="26",
+                          bazel="9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf")
+          path.write_text(json.dumps(versions))
+          PYTHON
+          echo 'Experimental simulator-independent iPhone build using Xcode 26.6 on Intel. The iOS 27.1 multi-display region APIs are unavailable.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build unsigned release for iPhone
         working-directory: client
