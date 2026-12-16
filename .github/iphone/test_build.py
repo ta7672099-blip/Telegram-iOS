@@ -10,6 +10,7 @@ from unittest.mock import patch
 import zipfile
 
 from configure import configuration
+from unsigned import EMBED, SIGNED, for_unsigned_ipa
 from verify import check_binary, inspect, EXTENSIONS
 
 
@@ -75,6 +76,19 @@ class ConfigurationTests(unittest.TestCase):
                 for key in ("TELEGRAM_API_ID", "TELEGRAM_API_HASH", "SWIFTGRAM_IPA_PASSWORD"):
                     self.assertNotIn(args[key], result.stdout + result.stderr)
                 self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class UnsignedRuleTests(unittest.TestCase):
+    def test_only_app_and_extension_profile_partials_are_conditional(self):
+        def stub(name):
+            return f"def _ios_{name}_impl(ctx):\n    features = features_support.compute_enabled_features()\n{EMBED}\n"
+        source = stub("application") + stub("extension") + stub("unrelated")
+        result = for_unsigned_ipa(source)
+        self.assertEqual(result.count(SIGNED), 2)
+        self.assertTrue(result.endswith(stub("unrelated")))
+        self.assertEqual(result.count("provisioning_profile_partial("), 3)
+        with self.assertRaises(ValueError):
+            for_unsigned_ipa(result)
 
 
 class FormatTests(unittest.TestCase):
