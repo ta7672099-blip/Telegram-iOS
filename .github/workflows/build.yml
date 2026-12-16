@@ -46,18 +46,15 @@ jobs:
       - name: Test personal Swift settings, snowfall, history and media rules
         if: inputs.build != 'baseline'
         run: bash .github/iphone/test.sh
-      - name: Check personal build settings
+      - name: Validate personal settings in memory before reserving macOS
         if: inputs.build == 'personal' || inputs.build == 'preflight'
         env:
-          HAS_ID: ${{ secrets.TELEGRAM_API_ID != '' }}
-          HAS_HASH: ${{ secrets.TELEGRAM_API_HASH != '' }}
-          HAS_PASSWORD: ${{ github.event.repository.visibility == 'private' || secrets.SWIFTGRAM_IPA_PASSWORD != '' }}
-        run: |
-          missing=0
-          if [[ "$HAS_ID" != true ]]; then echo "::error::Set TELEGRAM_API_ID in Actions secrets"; missing=1; fi
-          if [[ "$HAS_HASH" != true ]]; then echo "::error::Set TELEGRAM_API_HASH in Actions secrets"; missing=1; fi
-          if [[ "$HAS_PASSWORD" != true ]]; then echo "::error::Set SWIFTGRAM_IPA_PASSWORD in Actions secrets"; missing=1; fi
-          exit "$missing"
+          MODE: preflight
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          SWIFTGRAM_IPA_PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
+        run: python3 -I -B .github/iphone/configure.py
 
   visual:
     if: inputs.build == 'visual'
