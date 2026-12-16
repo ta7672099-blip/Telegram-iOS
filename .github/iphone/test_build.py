@@ -1,4 +1,7 @@
+import hashlib
 import io
+from pathlib import Path
+import tempfile
 import plistlib
 import unittest
 from unittest.mock import patch
@@ -13,6 +16,26 @@ class ConfigurationTests(unittest.TestCase):
         config = configuration(dict(MODE="baseline", GITHUB_REPOSITORY_ID="1",
                                     TELEGRAM_API_HASH="ignore"))
         self.assertEqual((config["api_id"], config["api_hash"]), ("0", ""))
+
+    def test_development_uses_pinned_test_block_and_ignores_personal_settings(self):
+        sample = (b"if (TDESKTOP_API_TEST)\n    set(TDESKTOP_API_ID 42)\n"
+                  b"    set(TDESKTOP_API_HASH " + b"a"*32 + b")\nendif()")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "telegram_options.cmake"
+            path.write_bytes(sample)
+            env = dict(MODE="test", GITHUB_REPOSITORY_ID="1", RUNNER_TEMP=tmp, VISIBILITY="public")
+            with self.assertRaises(ValueError):
+                configuration(env)
+            with patch("configure.TEST_OPTIONS_SHA256", hashlib.sha256(sample).hexdigest()):
+                config = configuration(env)
+                self.assertEqual(config["bundle_id"], "org.sg1.SwiftgramTest")
+                self.assertEqual((config["api_id"], config["api_hash"]), ("42", "a"*32))
+                self.assertEqual(config, configuration(dict(env, TELEGRAM_API_ID="73", TELEGRAM_API_HASH="f"*32)))
+                invalid = sample.replace(b"TDESKTOP_API_TEST", b"UNRELATED")
+                path.write_bytes(invalid)
+                with patch("configure.TEST_OPTIONS_SHA256", hashlib.sha256(invalid).hexdigest()):
+                    with self.assertRaises(ValueError):
+                        configuration(env)
 
     def test_public_personal_build_requires_all_three_secrets(self):
         env = dict(MODE="personal", GITHUB_REPOSITORY_ID="1", VISIBILITY="public",

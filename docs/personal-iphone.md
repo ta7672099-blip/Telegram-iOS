@@ -2,7 +2,15 @@
 
 Клиент находится в ветке [personal](https://github.com/ta7672099-blip/Telegram-iOS/tree/personal). Для сборки нужны браузер и GitHub Actions. Установка Xcode, Bazel и сертификатов на личный Mac не требуется.
 
-## Сборка
+## Тестовый IPA без личных ключей
+
+В [Actions → Swiftgram iPhone](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) нажмите **Run workflow** и выберите режим **test**. Можно оставить ветку `master`. GitHub возьмёт приложение из ветки `personal`. После успешной проверки скачайте **Artifacts → Swiftgram.ipa** в течение семи дней. Это неподписанная сборка для физического iPhone. Секреты Telegram, пароль архива и профили Apple для этого режима не нужны.
+
+В [шаблоне Telegram iOS](https://github.com/TelegramMessenger/Telegram-iOS/blob/master/build-system/template_minimal_development_configuration.json) для реквизитов стоят заглушки. Для теста используется только [публичный пример TDESKTOP_API_TEST](https://github.com/telegramdesktop/tdesktop/blob/dfb6feeb3d4fcfd7f956c89ab9b2519ae01eeea3/Telegram/cmake/telegram_options.cmake#L12-L35) из официального Telegram Desktop. Сборка проверяет SHA‑256 исходного файла. Telegram разрешает пример только для разработки и предупреждает о строгих ограничениях и ошибках входа. На iOS авторизация с этой конфигурацией не гарантирована. Не распространяйте тестовый IPA и не используйте его как постоянный клиент. Штатные серверы не переключаются на отдельную тестовую сеть.
+
+У тестовой сборки свой идентификатор `org.sg1498049558.SwiftgramTest` и группа `group.org.sg1498049558.SwiftgramTest`. При переходе на свои ключи выберите **personal** и войдите в приложение заново. Личные значения не подставляются в **test**, даже если вы уже добавили их в GitHub.
+
+## Сборка с собственными ключами
 
 1. В [Actions → Swiftgram iPhone](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) нажмите **Run workflow** и выберите **baseline**. Этот режим берёт исходный Swiftgram 13.2.1 из коммита `b460f1d8948e725331b34981cc2a563aeeae97fd`, собирает и проверяет IPA с пустыми тестовыми реквизитами. Публикация этого тестового файла отключена.
 2. Создайте приложение в [Telegram](https://my.telegram.org/apps). В [Settings → Secrets and variables → Actions](https://github.com/ta7672099-blip/Telegram-iOS/settings/secrets/actions) через **New repository secret** добавьте значения из таблицы.
@@ -28,7 +36,7 @@ Swiftgram встраивает реквизиты Telegram в приложени
 ## Подпись
 
 * Минимальная версия системы в этой ревизии — iOS 15. Подписывайте вложенные фреймворки, шесть расширений и основное приложение. Сохраните расширения `Share`, `NotificationContent`, `NotificationService`, `SiriIntents`, `Widget`, `BroadcastUpload` с их собственными идентификаторами и подходящими профилями.
-* В этом форке базовый идентификатор — `org.sg1498049558.Swiftgram`, App Group — `group.org.sg1498049558.Swiftgram`. Если при подписи меняется базовый идентификатор, согласуйте префиксы расширений и группу `group.<новый Bundle ID>`. Включите эту App Group в профили приложения и расширений, использующих общий контейнер. При недоступной группе Swiftgram может остановиться на **Error 2** в `AppDelegate.swift`.
+* Для **personal** базовый идентификатор — `org.sg1498049558.Swiftgram`, App Group — `group.org.sg1498049558.Swiftgram`. Если при подписи меняется базовый идентификатор, согласуйте префиксы расширений и группу `group.<новый Bundle ID>`. Включите эту App Group в профили приложения и расширений, использующих общий контейнер. При недоступной группе Swiftgram может остановиться на **Error 2** в `AppDelegate.swift`.
 * Возможности App Groups, Keychain и push зависят от выбранных профилей. Для push также нужна совместимая инфраструктура APNs. Автоматическая проверка архива не подтверждает работоспособность этих услуг.
 
 ## Что проверить после установки
