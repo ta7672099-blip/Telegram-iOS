@@ -31,7 +31,7 @@ Swiftgram встраивает реквизиты Telegram в приложени
 * **validation** собирает изменённый клиент без личных ключей, проверяет IPA и пропускает публикацию.
 * **visual** записывает на симуляторе тестовую сцену с теми же классами снега и изображением шапочки. Артефакт `snow-scene` содержит видео. Сцена использует искусственные пузырьки без учётной записи или переписки.
 
-Сборка приложения использует GitHub-hosted образ `xcode-27`, Xcode 27.1 и Bazel 9.2.0 из `versions.json`. Стандартный `Make.py` строит `Telegram/Swiftgram` в режиме `release_arm64`. Профили отключены флагом `--disableProvisioningProfiles`, а подпись сборочных правил отключена через `disable_legacy_signing`. Если GitHub сообщает «The job was not acquired by Runner of type hosted even after multiple attempts», macOS не выдана. Для повторной попытки откройте запуск и нажмите **Re-run failed jobs**.
+Сборка приложения использует GitHub-hosted образ `xcode-27`, Xcode 27.1 и Bazel 9.2.0 из `versions.json`. Стандартный `Make.py` строит `Telegram/Swiftgram` в режиме `release_arm64`. Профили отключены флагом `--disableProvisioningProfiles`, а подпись сборочных правил отключена через `disable_legacy_signing`. Скрипт `unsigned.py` сверяет контрольную сумму закреплённой версии `rules_apple` и только во временной копии на macOS исключает встраивание профилей при отключённой подписи приложения и расширений. Если GitHub сообщает «The job was not acquired by Runner of type hosted even after multiple attempts», macOS не выдана. Для повторной попытки откройте запуск и нажмите **Re-run failed jobs**.
 
 ## Подпись
 

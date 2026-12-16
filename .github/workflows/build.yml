@@ -147,6 +147,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           df -h .
+          python3 -I -B ../ci/.github/iphone/unsigned.py
           # Make.py parses --bazelArguments but does not forward it in this revision.
           printf '\nbuild --features=disable_legacy_signing\nbuild --jobs=3\n' >> .bazelrc
           python3 -u build-system/Make/Make.py build \
