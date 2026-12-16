@@ -2,6 +2,8 @@ import hashlib
 import io
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import plistlib
 import unittest
 from unittest.mock import patch
@@ -45,6 +47,23 @@ class ConfigurationTests(unittest.TestCase):
                 configuration({**env, key: ""})
         self.assertNotIn("b"*24, str(configuration(env)))
         self.assertEqual(configuration(env)["api_id"], "42")
+
+
+    def test_preflight_validates_without_writing_or_logging_credentials(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(MODE="preflight", VISIBILITY="public", RUNNER_TEMP=tmp, TELEGRAM_API_ID="1682345",
+                       TELEGRAM_API_HASH="ab"*16, SWIFTGRAM_IPA_PASSWORD="hG"*8)
+            for replacements in [{}, {"TELEGRAM_API_ID": "2147483648"}, {"TELEGRAM_API_HASH": "z"*32},
+                                 {"SWIFTGRAM_IPA_PASSWORD": "b"*15}, {"SWIFTGRAM_IPA_PASSWORD": "hG"*9+"\n"}]:
+                args = {**env, **replacements}
+                result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("configure.py"))],
+                                        env=args, capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(bool(replacements)))
+                for key in replacements:
+                    self.assertIn(key, result.stdout)
+                for key in ("TELEGRAM_API_ID", "TELEGRAM_API_HASH", "SWIFTGRAM_IPA_PASSWORD"):
+                    self.assertNotIn(args[key], result.stdout + result.stderr)
+                self.assertEqual(list(Path(tmp).iterdir()), [])
 
 
 class FormatTests(unittest.TestCase):
