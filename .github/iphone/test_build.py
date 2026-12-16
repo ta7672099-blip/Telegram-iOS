@@ -49,6 +49,17 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(configuration(env)["api_id"], "42")
 
 
+    def test_single_api_hash_copy_formats(self):
+        value = "aB83" * 8
+        env = dict(MODE="personal", GITHUB_REPOSITORY_ID="1", VISIBILITY="private", TELEGRAM_API_ID="42")
+        for raw in [value, "  " + value + "\n", value + " api_hash", "api_hash: " + value,
+                    "API_HASH = '" + value + "'", '"' + value + '"', "api_hash\n" + value]:
+            self.assertEqual(configuration(dict(env, TELEGRAM_API_HASH=raw))["api_hash"], value)
+        for raw in [value + "1", value[:-1], value + " " + value, value + "\napi_id=42",
+                    value[:15] + " " + value[15:], "x" + value, "'" + value + '"']:
+            with self.assertRaises(ValueError):
+                configuration(dict(env, TELEGRAM_API_HASH=raw))
+
     def test_preflight_validates_without_writing_or_logging_credentials(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(MODE="preflight", VISIBILITY="public", RUNNER_TEMP=tmp, TELEGRAM_API_ID="1682345",
