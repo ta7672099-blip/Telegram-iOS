@@ -20,14 +20,31 @@ import json,sys
 print(next(d["udid"] for os,devices in json.load(sys.stdin)["devices"].items() if "iOS" in os for d in devices if d["name"].startswith("iPhone 17")))')
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$stage"
+data=$(xcrun simctl get_app_container "$device" org.swiftgram.SnowScene data)
+xcrun simctl launch "$device" org.swiftgram.SnowScene
+wait_for_marker() {
+  local marker="$data/Documents/$1"
+  for i in {1..300}; do
+    if [[ -s "$marker" ]]; then cat "$marker"; echo; return 0; fi
+    sleep 1
+  done
+  echo "Timed out waiting for $1 in simulator" >&2
+  return 1
+}
+wait_for_marker ready
 xcrun simctl io "$device" recordVideo --codec=h264 --force "$RUNNER_TEMP/snow.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
 rec=$!
-for i in {1..100}; do
+trap 'kill -INT "$rec" 2>/dev/null || true' EXIT
+for i in {1..300}; do
   if grep -q 'Recording started' "$RUNNER_TEMP/record.log"; then break; fi
   sleep 0.1
 done
-xcrun simctl launch "$device" org.swiftgram.SnowScene
-sleep 10
+kill -0 "$rec"
+touch "$data/Documents/begin"
+wait_for_marker done
+sleep 1
 kill -INT "$rec"
 wait "$rec"
+trap - EXIT
 test -s "$RUNNER_TEMP/snow.mp4"
+grep -q 'landed=true melted=true' "$data/Documents/done"
