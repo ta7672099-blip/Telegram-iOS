@@ -134,6 +134,14 @@ jobs:
           versions.update(xcode="26.6", macos="26",
                           bazel="9.2.0:14c9bcb01303b38192e0e2895051c1bcf19bf89d7e416f5aeeeb48b6b624cfbf")
           path.write_text(json.dumps(versions))
+          # The WASI cross compiler runs on the Mac. Its output stays wasm32.
+          module = pathlib.Path("MODULE.bazel")
+          text = module.read_text()
+          original = "85c997a2665ead91673b5bb88b7d0df3fc8900df3bfa244f720d478187bbdc78"
+          intel = "18f3f201ba9734e6a4455b0b6410690395a55e9ffa9f6f5066f66083a94b93b3"
+          assert text.count("wasi-sdk-33.0-arm64-macos") == 2 and text.count(original) == 1
+          module.write_text(text.replace("wasi-sdk-33.0-arm64-macos", "wasi-sdk-33.0-x86_64-macos")
+                            .replace(original, intel))
           PYTHON
           echo 'Experimental simulator-independent iPhone build using Xcode 26.6 on Intel. The iOS 27.1 multi-display region APIs are unavailable.' >> "$GITHUB_STEP_SUMMARY"
 
@@ -153,7 +161,7 @@ jobs:
           python3 -u build-system/Make/Make.py build \
             --configurationPath="$RUNNER_TEMP/iphone.json" \
             --xcodeManagedCodesigning --disableProvisioningProfiles \
-            --configuration=release_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
+            --configuration=release_arm64 --continueOnError --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
 
       - name: Verify iOS binaries and all six app extensions
         working-directory: client
