@@ -82,7 +82,7 @@ jobs:
   iphone:
     if: inputs.build != 'preflight' && inputs.build != 'visual'
     needs: checks
-    runs-on: ${{ inputs.build == 'test' && 'macos-26-intel' || 'xcode-27' }}
+    runs-on: ${{ (inputs.build == 'personal' || inputs.build == 'test') && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 360
     env:
       MODE: ${{ inputs.build }}
@@ -119,8 +119,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Select the Intel host tools for the experimental test build
-        if: inputs.build == 'test'
+      - name: Select Intel host tools for the alternate iPhone build
+        if: inputs.build == 'test' || inputs.build == 'personal'
         working-directory: client
         run: |
           set -euo pipefail
