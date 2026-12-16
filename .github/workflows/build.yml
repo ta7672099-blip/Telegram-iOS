@@ -144,10 +144,17 @@ jobs:
           assert text.count("wasi-sdk-33.0-arm64-macos") == 2 and text.count(original) == 1
           module.write_text(text.replace("wasi-sdk-33.0-arm64-macos", "wasi-sdk-33.0-x86_64-macos")
                             .replace(original, intel))
+          # Apple Swift 6.3.3 crashes in CopyPropagation on ShareScreen.init.
+          # Keep optimisation on for all the other functions in the release.
+          share = pathlib.Path("submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift")
+          code = share.read_text()
+          initializer = "    public init(context: AccountContext, subject: Subject, externalShare:"
+          assert code.count(initializer) == 1
+          share.write_text(code.replace(initializer, "    @_optimize(none)\n" + initializer))
           PYTHON
           echo 'Experimental simulator-independent iPhone build using Xcode 26.6 on Intel. The iOS 27.1 multi-display region APIs are unavailable.' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build unsigned release for iPhone
+      - name: Prepare Xcode and mount Metal before the parallel shader build
         working-directory: client
         run: |
           set -euo pipefail
@@ -156,11 +163,24 @@ jobs:
           sudo xcode-select --switch "/Applications/Xcode_${XCODE}.app/Contents/Developer"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+          # A cold VM mounts the Metal cryptex lazily (see TartBuild.py).
+          if ! xcrun --sdk iphoneos metal --version; then
+            xcodebuild -downloadComponent MetalToolchain || sleep 10
+            xcrun --sdk iphoneos metal --version
+          fi
+          xcrun --sdk iphoneos --find metallib
+          command -v 7z || command -v 7zz || brew install sevenzip
           df -h .
+
+      - name: Build unsigned release for iPhone
+        id: compile
+        working-directory: client
+        run: |
+          set -euo pipefail
           python3 -I -B ../ci/.github/iphone/unsigned.py
           # Make.py parses --bazelArguments but does not forward it in this revision.
           printf '\nbuild --features=disable_legacy_signing\nbuild --jobs=3\n' >> .bazelrc
-          python3 -u build-system/Make/Make.py build \
+          python3 -u build-system/Make/Make.py --cacheDir="$RUNNER_TEMP/iphone-cache" build \
             --configurationPath="$RUNNER_TEMP/iphone.json" \
             --xcodeManagedCodesigning --disableProvisioningProfiles \
             --configuration=release_arm64 --continueOnError --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
@@ -200,3 +220,27 @@ jobs:
           archive: false
           retention-days: 7
           if-no-files-found: error
+
+      # Keep work from a failed multi-hour compile for an incremental retry.
+      # Only the encrypted file may leave the temporary Mac. Never cache the checkout.
+      - name: Encrypt intermediate objects for a retry
+        id: encrypt_cache
+        if: failure() && inputs.build == 'personal' && steps.compile.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/iphone-cache"
+          test "${#PASSWORD}" -ge 16
+          tool=$(command -v 7z || command -v 7zz)
+          "$tool" a -t7z -mhe=on -mx=1 "-p$PASSWORD" "$RUNNER_TEMP/iphone-cache.7z" ac cas
+          test "$(stat -f%z "$RUNNER_TEMP/iphone-cache.7z")" -lt 8000000000
+
+      - name: Cache encrypted objects from the failed build
+        if: failure() && steps.encrypt_cache.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/iphone-cache.7z
+          key: iphone-intel-${{ github.run_id }}-${{ github.run_attempt }}
