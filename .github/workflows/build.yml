@@ -217,13 +217,24 @@ jobs:
           PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
         run: |
           set -euo pipefail
-          tool=$(command -v 7z || command -v 7zz)
-          mv "$RUNNER_TEMP/iphone-cache.7z" "$RUNNER_TEMP/previous.7z"
-          if ! "$tool" x "-p$PASSWORD" "-o$RUNNER_TEMP/restore" "$RUNNER_TEMP/previous.7z"; then
-            echo "Cache unavailable. Building from scratch."
-          else
-            mv "$RUNNER_TEMP/restore" "$RUNNER_TEMP/iphone-cache"
-          fi
+          python3 - <<'PYTHON'
+          import os, pathlib, shutil, subprocess
+          temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          archive = temp / "previous.7z"
+          (temp / "iphone-cache.7z").rename(archive)
+          restore = temp / "restore-sim"
+          tool = shutil.which("7z") or shutil.which("7zz")
+          try:
+              result = subprocess.run([tool, "x", "-y", "-p" + os.environ["PASSWORD"],
+                                       "-o" + str(restore), str(archive)],
+                                      stdin=subprocess.DEVNULL, timeout=240)
+              if result.returncode == 0:
+                  restore.rename(temp / "iphone-cache")
+              else:
+                  print("Skipping unreadable cache.")
+          except subprocess.TimeoutExpired:
+              print("Skipping cache after four minutes.")
+          PYTHON
 
       - name: Build full Swiftgram for iOS Simulator
         id: sim_compile
