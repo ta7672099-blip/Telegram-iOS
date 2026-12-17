@@ -30,9 +30,7 @@ PY
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$RUNNER_TEMP/probe.plist" \
     .github/iphone/launch/StorageProbe.swift -o "$stage/StorageProbe"
 codesign --force --sign - "$stage"
-device=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
-print(next(d["udid"] for os,devices in json.load(sys.stdin)["devices"].items() if "iOS" in os for d in devices if d["name"].startswith("iPhone 17")))')
+device=$(bash .github/iphone/launch/device.sh)
 diagnostics() {
     xcrun simctl spawn "$device" log show --last 4m --style compact --predicate 'eventMessage CONTAINS[c] "StorageProbe"' 2>/dev/null | tail -20 || true
 }
