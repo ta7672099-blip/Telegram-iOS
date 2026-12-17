@@ -34,4 +34,5 @@ wait_for_marker() {
 wait_for_marker ready
 source .github/iphone/visual/video.sh
 record_scene "$RUNNER_TEMP/snow.mp4"
+swift .github/iphone/visual/CheckRecording.swift "$RUNNER_TEMP/snow.mp4"
 grep -q 'landed=true melted=true' "$data/Documents/done"

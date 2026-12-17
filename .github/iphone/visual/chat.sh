@@ -34,7 +34,11 @@ wait_for_marker() {
 wait_for_marker ready
 sleep 3
 source .github/iphone/visual/video.sh
-record_scene "$out/Swiftgram-snow.mp4"
+record_scene "$RUNNER_TEMP/real-time.mp4"
 wait_for_marker cleared
-test -s "$out/Swiftgram-snow.mp4"
+if ! swift .github/iphone/visual/EncodeChat.swift "$data/Documents" "$out/Swiftgram-snow.mp4"; then
+    command -v ffmpeg || brew install ffmpeg
+    ffmpeg -y -loglevel error -framerate 30 -i "$data/Documents/chat-%03d.png" -pix_fmt yuv420p -c:v libx264 -crf 16 "$out/Swiftgram-snow.mp4"
+fi
+swift .github/iphone/visual/CheckRecording.swift "$out/Swiftgram-snow.mp4" 271
 grep -q 'incoming=true outgoing=true melting=true follows=true' "$data/Documents/cleared"

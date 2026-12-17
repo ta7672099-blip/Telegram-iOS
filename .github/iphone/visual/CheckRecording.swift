@@ -16,6 +16,7 @@ while output.copyNextSampleBuffer() != nil {
 }
 let duration = try await movie.load(.duration).seconds
 print("Simulator recording contains \(count) frames over \(duration) seconds")
-guard reader.status == .completed, count >= 45, duration >= 5 else {
+let minimum = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2])! : 45
+guard reader.status == .completed, count >= minimum, duration >= 5 else {
     fatalError("The clip does not cover the falling, scroll and melt sequence")
 }

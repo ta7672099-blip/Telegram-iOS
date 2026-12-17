@@ -13,8 +13,8 @@ final class SnowChatRecording: NSObject {
     private let host: WidgetHarnessListHost
     private let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     private var snow: ChatSnowView!
-    private var time: CGFloat = 0
-    private var previous: CFTimeInterval?
+    private var frameIndex = 0
+    private var capture: UIGraphicsImageRenderer?
     private var moved: CGFloat = 0
     private var started = false
     private var left = false
@@ -89,14 +89,18 @@ final class SnowChatRecording: NSObject {
             started = true
             signal("ready")
         }
-        guard let last = previous else {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        if capture == nil {
             guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("begin").path) else { return }
-            previous = link.timestamp
-            snow.visible = true
-            return
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            format.opaque = true
+            capture = UIGraphicsImageRenderer(bounds: parent.bounds, format: format)
         }
-        time += min(0.08, CGFloat(link.timestamp - last))
-        previous = link.timestamp
+
+        // simctl may drop whole seconds on a busy Intel host. Also capture the
+        // live layer tree at each simulation step, with no interpolation.
+        let time = CGFloat(frameIndex) / 30
 
         // Two real scrolls through the backend, one in each direction.
         func ease(_ t: CGFloat) -> CGFloat {
@@ -109,8 +113,15 @@ final class SnowChatRecording: NSObject {
             _ = host.listView.scrollWithDirection(delta > 0 ? .down : .up, distance: abs(delta))
             moved = offset
         }
+        snow.renderFrame(seconds: 1.0 / 30.0, time: time)
+        let bytes = capture!.pngData { canvas in
+            parent.layer.render(in: canvas.cgContext)
+        }
+        let name = String(format: "chat-%03d.png", frameIndex)
+        try! bytes.write(to: folder.appendingPathComponent(name))
+        frameIndex += 1
         var positions: [ObjectIdentifier: (UInt32, CGFloat, CGFloat)] = [:]
-        for (id, bubble) in current {
+        for (id, bubble) in bubbles() {
             let frame = bubble.convert(bubble.bounds, to: parent.layer)
             for child in bubble.sublayers ?? [] where child.anchorPoint.y == 0.9 && child.bounds.width <= 10 {
                 let key = ObjectIdentifier(child)
@@ -131,9 +142,10 @@ final class SnowChatRecording: NSObject {
             signal("done")
             snow.visible = false
             precondition(snow.layer.sublayers?.isEmpty ?? true)
-            precondition(!current.contains { pair in
-                (pair.1.sublayers ?? []).contains { $0.anchorPoint.y == 0.9 && $0.bounds.width <= 10 }
-            })
+            for (_, bubble) in bubbles() {
+                let children: [CALayer] = bubble.sublayers ?? []
+                precondition(!children.contains { $0.anchorPoint.y == 0.9 })
+            }
             signal("cleared")
         }
     }

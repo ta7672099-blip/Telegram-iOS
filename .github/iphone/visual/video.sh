@@ -26,5 +26,5 @@ record_scene() (
     kill -INT "$rec"
     wait "$rec"
     trap - EXIT
-    swift .github/iphone/visual/CheckRecording.swift "$output"
+    test -s "$output"
 )

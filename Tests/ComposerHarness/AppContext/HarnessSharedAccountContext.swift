@@ -23,7 +23,12 @@ public final class HarnessSharedAccountContext: SharedAccountContext {
         self.accountManagerValue = accountManager
         var presentationData = defaultPresentationData()
         if settings.useDarkTheme {
-            presentationData = presentationData.withUpdated(theme: defaultDarkPresentationTheme)
+            // A gradient needs the client wallpaper node, which this isolated chat does not host.
+            let theme = ProcessInfo.processInfo.arguments.contains("-snow-chat")
+                ? customizeDefaultDarkPresentationTheme(theme: defaultDarkPresentationTheme, editing: false, title: nil,
+                    accentColor: nil, backgroundColors: [], bubbleColors: [0x2069A6], animateBubbleColors: false)
+                : defaultDarkPresentationTheme
+            presentationData = presentationData.withUpdated(theme: theme)
         }
         if settings.fontSize != presentationData.chatFontSize {
             let p = presentationData
