@@ -12,7 +12,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 xcrun vtool -show-build "$app/$executable" | grep IOSSIMULATOR
 xcrun --sdk macosx swiftc .github/iphone/launch/Welcome.swift -o "$RUNNER_TEMP/welcome"
-device=$(bash .github/iphone/launch/device.sh)
+device=$(bash .github/iphone/launch/device.sh "${1:-}")
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 data=$(xcrun simctl get_app_container "$device" "$bundle" data)
@@ -34,7 +34,15 @@ for pass in first relaunch; do
         if grep -q 'Recording started' "$RUNNER_TEMP/record.log"; then break; fi
         sleep 0.1
     done
-    bash .github/iphone/launch/start.sh --stderr="$RUNNER_TEMP/$pass.err" "$device" "$bundle" --sg-no-app-group -AppleLanguages '(en)'
+    if ! bash .github/iphone/launch/start.sh "$device" "$bundle" --sg-no-app-group -AppleLanguages '(en)'; then
+        finish_recording
+        if [[ "$pass" == first && "${1:-}" != preinstalled ]]; then
+            echo "SpringBoard could not launch on this runtime. Trying a preinstalled iPhone simulator."
+            xcrun simctl shutdown "$device" || true
+            exec bash "$0" preinstalled
+        fi
+        exit 1
+    fi
     ready=false
     for attempt in {1..36}; do
         sleep 5
@@ -47,7 +55,8 @@ for pass in first relaunch; do
     sleep 2
     finish_recording
     if [[ "$ready" != true ]]; then
-        grep -F '[SG.Launch]' "$RUNNER_TEMP/$pass.err" | tail -20 || true
+        xcrun simctl spawn "$device" log show --last 5m --style compact \
+          --predicate 'eventMessage CONTAINS "[SG.Launch]"' | tail -20 || true
         exit 1
     fi
     test "$(stat -f%z "$key")" = 48

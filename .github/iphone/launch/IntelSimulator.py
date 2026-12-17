@@ -72,3 +72,17 @@ stub = Path("third-party/wamr/core/iwasm/common/arch/invokeNative_em64.s")
 stub.with_name("invokeNative_intel.S").write_bytes(stub.read_bytes())
 replace("third-party/wamr/BUILD", ("AARCH64", "X86_64"),
         ("invokeNative_aarch64.s", "invokeNative_intel.S"))
+
+# The sprite muxer has complete scalar tail loops. Use those from the start
+# of each span on Intel, where Clang cannot use the ARM NEON bulk operations.
+mux = Path("third-party/subcodec/src/mbs_mux_common.cpp")
+text = mux.read_text().replace("#include <arm_neon.h>", "")
+for first, last in [
+    ("int8x16_t rshift", "/* Sync partial with last processed byte"),
+    ("uint8x16_t vzero", "/* Scalar tail */"),
+    ("/* Set up NEON shift vectors", "/* Sync partial with last source byte"),
+]:
+    start = text.index(first)
+    end = text.index(last, start)
+    text = text[:start] + text[end:]
+mux.write_text(text)
