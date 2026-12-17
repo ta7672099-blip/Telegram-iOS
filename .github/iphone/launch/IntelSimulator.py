@@ -90,3 +90,10 @@ mux.write_text(text)
 # os_unfair_lock is available since iOS 10 on both simulator architectures.
 replace("submodules/AsyncDisplayKit/Source/PublicHeaders/AsyncDisplayKit/ASRecursiveUnfairLock.h",
         ("#if defined(__aarch64__)", "#if defined(__aarch64__) || defined(__x86_64__)"))
+
+# The upstream release_sim_arm64 case passes common_debug_args even in opt mode.
+# Match the device build's whole-module, size-optimised release configuration.
+replace("build-system/Make/Make.py", (
+    "] + self.common_debug_args\n        elif configuration == 'release_arm64':",
+    "] + self.common_release_args\n        elif configuration == 'release_arm64':"
+))
