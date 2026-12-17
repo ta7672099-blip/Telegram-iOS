@@ -86,3 +86,7 @@ for first, last in [
     end = text.index(last, start)
     text = text[:start] + text[end:]
 mux.write_text(text)
+
+# os_unfair_lock is available since iOS 10 on both simulator architectures.
+replace("submodules/AsyncDisplayKit/Source/PublicHeaders/AsyncDisplayKit/ASRecursiveUnfairLock.h",
+        ("#if defined(__aarch64__)", "#if defined(__aarch64__) || defined(__x86_64__)"))

@@ -210,7 +210,6 @@ jobs:
           key: iphone-sim-26-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             iphone-sim-26-
-            iphone-intel-49981125053-1
 
       - name: Extract the simulator cache into the temporary build directory
         if: inputs.build == 'simulator' && steps.restore_sim.outputs.cache-matched-key != ''
