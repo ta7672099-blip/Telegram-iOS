@@ -110,10 +110,15 @@ final class ChatSnowView: UIView {
     }
 
     private func tick() {
-        guard let parent = self.superview else { return }
         let now = CACurrentMediaTime()
         let dt = CGFloat(min(now - self.lastTime, 0.08))
         self.lastTime = now
+        self.renderFrame(seconds: dt, time: CGFloat(now))
+    }
+
+    /// The offline chat recorder advances this same renderer at fixed intervals.
+    func renderFrame(seconds dt: CGFloat, time: CGFloat) {
+        guard let parent = self.superview else { return }
         let rect = self.viewport(parent).intersection(parent.bounds)
         guard !rect.isEmpty else { self.clearParticles(); return }
         if self.frame != rect { self.frame = rect }
@@ -146,11 +151,12 @@ final class ChatSnowView: UIView {
             var flake = self.particles[i].0
             let layer = self.particles[i].1
             let previous = flake.restingOn
-            guard i < count, flake.advance(seconds: dt, time: CGFloat(now), bounds: self.bounds, surfaces: surfaces) else {
+            guard i < count, flake.advance(seconds: dt, time: time, bounds: self.bounds, surfaces: surfaces) else {
                 layer.removeFromSuperlayer()
                 self.particles.remove(at: i)
                 continue
             }
+            layer.isHidden = flake.covered(by: surfaces)
             if let id = flake.restingOn {
                 // Both the message and its background layer must still match. Never
                 // transfer a settled flake to a replacement or recycled bubble.
@@ -159,8 +165,20 @@ final class ChatSnowView: UIView {
                     self.particles.remove(at: i)
                     continue
                 }
-                if previous == nil { bubble.addSublayer(layer) }
-                layer.position = CGPoint(x: bubble.bounds.minX + flake.fraction * bubble.bounds.width, y: bubble.bounds.minY)
+                let contact = CGPoint(x: bubble.bounds.minX + flake.fraction * bubble.bounds.width, y: bubble.bounds.minY)
+                if previous == nil {
+                    // A second flake directly on top would make a melting one appear to grow again.
+                    let crowded = self.particles.contains { particle in
+                        return particle.1.superlayer === bubble && abs(particle.1.position.x - contact.x) < 12
+                    }
+                    if crowded {
+                        layer.removeFromSuperlayer()
+                        self.particles.remove(at: i)
+                        continue
+                    }
+                    bubble.addSublayer(layer)
+                }
+                layer.position = contact
                 layer.setAffineTransform(CGAffineTransform(scaleX: flake.scale, y: flake.scale))
             } else {
                 layer.position = flake.position

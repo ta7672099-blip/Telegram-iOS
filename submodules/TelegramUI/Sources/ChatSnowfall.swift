@@ -53,6 +53,13 @@ struct ChatSnowflake {
 
     var scale: CGFloat { sqrt(self.opacity) }
 
+    /// Text must stay legible even when a wallpaper or a theme draws translucent bubbles.
+    func covered(by surfaces: [Surface]) -> Bool {
+        guard self.restingOn == nil else { return false }
+        let body = CGRect(x: self.position.x - 4, y: self.position.y - 8, width: 8, height: 8)
+        return surfaces.contains { $0.frame.intersects(body) }
+    }
+
     /// False retires a flake when its message disappears, it melts, or it leaves the viewport.
     mutating func advance(seconds: CGFloat, time: CGFloat, bounds: CGRect, surfaces: [Surface]) -> Bool {
         if let id = self.restingOn {

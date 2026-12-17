@@ -57,6 +57,9 @@ struct PersonalTests {
             precondition(fast.advance(seconds: 1 / 30, time: CGFloat(i) / 30, bounds: bounds, surfaces: [bubble]))
         }
         precondition(slow.position.y < fast.position.y && fast.restingOn == bubble.id && slow.restingOn == nil)
+        precondition(!fast.covered(by: [bubble]))
+        precondition(slow.advance(seconds: 1.1, time: 1.6, bounds: bounds, surfaces: [bubble]))
+        precondition(slow.covered(by: [bubble]) && !slow.covered(by: []))
         let fraction = fast.fraction
         let hit = fast.position
         precondition(hit.y == bubble.frame.minY)
