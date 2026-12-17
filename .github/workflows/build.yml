@@ -16,6 +16,7 @@ on:
           - preflight
           - visual
           - validation
+          - simulator
 
 permissions:
   contents: read
@@ -49,7 +50,7 @@ jobs:
         if: inputs.build != 'baseline'
         run: bash .github/iphone/test.sh
       - name: Validate personal settings in memory before reserving macOS
-        if: inputs.build == 'personal' || inputs.build == 'preflight'
+        if: inputs.build == 'personal' || inputs.build == 'preflight' || inputs.build == 'simulator'
         env:
           MODE: preflight
           VISIBILITY: ${{ github.event.repository.visibility }}
@@ -84,10 +85,10 @@ jobs:
   iphone:
     if: inputs.build != 'preflight' && inputs.build != 'visual'
     needs: checks
-    runs-on: ${{ (inputs.build == 'personal' || inputs.build == 'test') && 'macos-26-intel' || 'xcode-27' }}
+    runs-on: ${{ inputs.build == 'simulator' && 'macos-26' || (inputs.build == 'personal' || inputs.build == 'test') && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 360
     env:
-      MODE: ${{ inputs.build }}
+      MODE: ${{ inputs.build == 'simulator' && 'personal' || inputs.build }}
       VISIBILITY: ${{ github.event.repository.visibility }}
     steps:
       - name: Fetch build tools at the selected revision
@@ -108,9 +109,9 @@ jobs:
 
       - name: Prepare temporary configuration
         env:
-          TELEGRAM_API_ID: ${{ inputs.build == 'personal' && secrets.TELEGRAM_API_ID || '' }}
-          TELEGRAM_API_HASH: ${{ inputs.build == 'personal' && secrets.TELEGRAM_API_HASH || '' }}
-          SWIFTGRAM_IPA_PASSWORD: ${{ inputs.build == 'personal' && secrets.SWIFTGRAM_IPA_PASSWORD || '' }}
+          TELEGRAM_API_ID: ${{ (inputs.build == 'personal' || inputs.build == 'simulator') && secrets.TELEGRAM_API_ID || '' }}
+          TELEGRAM_API_HASH: ${{ (inputs.build == 'personal' || inputs.build == 'simulator') && secrets.TELEGRAM_API_HASH || '' }}
+          SWIFTGRAM_IPA_PASSWORD: ${{ (inputs.build == 'personal' || inputs.build == 'simulator') && secrets.SWIFTGRAM_IPA_PASSWORD || '' }}
         run: python3 ci/.github/iphone/configure.py
 
       - name: Fetch Swiftgram and pinned submodules
@@ -120,6 +121,20 @@ jobs:
           ref: ${{ inputs.build == 'baseline' && 'b460f1d8948e725331b34981cc2a563aeeae97fd' || needs.checks.outputs.source }}
           submodules: recursive
           persist-credentials: false
+
+      - name: Select simulator host tools
+        if: inputs.build == 'simulator'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          python3 - <<'PYTHON'
+          import json, pathlib
+          path = pathlib.Path('versions.json')
+          versions = json.loads(path.read_text())
+          versions.update(xcode="26.6", macos="26")
+          path.write_text(json.dumps(versions))
+          PYTHON
 
       - name: Select Intel host tools for the alternate iPhone build
         if: inputs.build == 'test' || inputs.build == 'personal'
@@ -144,6 +159,15 @@ jobs:
           assert text.count("wasi-sdk-33.0-arm64-macos") == 2 and text.count(original) == 1
           module.write_text(text.replace("wasi-sdk-33.0-arm64-macos", "wasi-sdk-33.0-x86_64-macos")
                             .replace(original, intel))
+          PYTHON
+          echo 'Experimental simulator-independent iPhone build using Xcode 26.6 on Intel. The iOS 27.1 multi-display region APIs are unavailable.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply Swift 6.3 compiler workaround
+        if: inputs.build == 'personal' || inputs.build == 'test' || inputs.build == 'simulator'
+        working-directory: client
+        run: |
+          python3 - <<'PYTHON'
+          import pathlib
           # Apple Swift 6.3.3 crashes in CopyPropagation on ShareScreen.init.
           # Keep optimisation on for all the other functions in the release.
           share = pathlib.Path("submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift")
@@ -152,7 +176,6 @@ jobs:
           assert code.count(initializer) == 1
           share.write_text(code.replace(initializer, "    @_optimize(none)\n" + initializer))
           PYTHON
-          echo 'Experimental simulator-independent iPhone build using Xcode 26.6 on Intel. The iOS 27.1 multi-display region APIs are unavailable.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare Xcode and mount Metal before the parallel shader build
         working-directory: client
@@ -172,7 +195,33 @@ jobs:
           command -v 7z || command -v 7zz || brew install sevenzip
           df -h .
 
+      - name: Build full Swiftgram for iOS Simulator
+        if: inputs.build == 'simulator'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          printf '\nbuild --jobs=3\n' >> .bazelrc
+          python3 -u build-system/Make/Make.py build \
+            --configurationPath="$RUNNER_TEMP/iphone.json" \
+            --xcodeManagedCodesigning --disableProvisioningProfiles \
+            --configuration=release_sim_arm64 --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
+
+      - name: Check welcome screen after first launch and cold relaunch without App Group
+        if: inputs.build == 'simulator'
+        working-directory: client
+        run: bash .github/iphone/launch/run.sh
+
+      - name: Retain launch screenshots and recordings only
+        if: always() && inputs.build == 'simulator'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-evidence
+          path: ${{ runner.temp }}/launch/
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Build unsigned release for iPhone
+        if: inputs.build != 'simulator'
         id: compile
         working-directory: client
         run: |
@@ -186,6 +235,7 @@ jobs:
             --configuration=release_arm64 --continueOnError --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
 
       - name: Package the iPhone app and its six extensions
+        if: inputs.build != 'simulator'
         working-directory: client
         run: |
           set -euo pipefail
