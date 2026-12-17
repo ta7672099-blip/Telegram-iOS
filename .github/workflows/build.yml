@@ -17,6 +17,7 @@ on:
           - visual
           - validation
           - simulator
+          - storage
 
 permissions:
   contents: read
@@ -59,6 +60,25 @@ jobs:
           SWIFTGRAM_IPA_PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
         run: python3 -I -B .github/iphone/configure.py
 
+  storage:
+    if: inputs.build == 'storage'
+    needs: checks
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.checks.outputs.source }}
+          sparse-checkout: |
+            .github/iphone
+            Swiftgram/SGAppGroupIdentifier
+            Swiftgram/SGSwiftSignalKit
+            submodules/SSignalKit/SwiftSignalKit
+            submodules/PasscodeCore
+            submodules/BuildConfig
+          persist-credentials: false
+      - run: bash .github/iphone/launch/storage.sh
+
   visual:
     if: inputs.build == 'visual'
     needs: checks
@@ -83,7 +103,7 @@ jobs:
           if-no-files-found: error
 
   iphone:
-    if: inputs.build != 'preflight' && inputs.build != 'visual'
+    if: inputs.build != 'preflight' && inputs.build != 'visual' && inputs.build != 'storage'
     needs: checks
     runs-on: ${{ inputs.build == 'simulator' && 'macos-26' || (inputs.build == 'personal' || inputs.build == 'test') && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 360

@@ -12,16 +12,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
 xcrun vtool -show-build "$app/$executable" | grep IOSSIMULATOR
 xcrun --sdk macosx swiftc .github/iphone/launch/Welcome.swift -o "$RUNNER_TEMP/welcome"
-device=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
-oses = json.load(sys.stdin)["devices"]
-for os in sorted(oses, reverse=True):
-    for d in oses[os]:
-        if "iOS-" in os and d["name"] == "iPhone 17":
-            print(d["udid"])
-            print(os, d["name"], file=sys.stderr)
-            sys.exit(0)
-raise SystemExit("Missing iPhone 17 simulator")')
+device=$(bash .github/iphone/launch/device.sh)
 xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$app"
 data=$(xcrun simctl get_app_container "$device" "$bundle" data)
