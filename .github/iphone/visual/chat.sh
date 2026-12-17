@@ -33,19 +33,8 @@ wait_for_marker() {
 }
 wait_for_marker ready
 sleep 3
-xcrun simctl io "$device" recordVideo --codec=h264 --force "$out/Swiftgram-snow.mp4" > "$RUNNER_TEMP/record.log" 2>&1 &
-rec=$!
-trap 'kill -INT "$rec" 2>/dev/null || true' EXIT
-for i in {1..300}; do
-    if grep -q 'Recording started' "$RUNNER_TEMP/record.log"; then break; fi
-    sleep 0.1
-done
-kill -0 "$rec"
-touch "$data/Documents/begin"
-wait_for_marker done
-kill -INT "$rec"
-wait "$rec"
-trap - EXIT
+source .github/iphone/visual/video.sh
+record_scene "$out/Swiftgram-snow.mp4"
 wait_for_marker cleared
 test -s "$out/Swiftgram-snow.mp4"
 grep -q 'incoming=true outgoing=true melting=true follows=true' "$data/Documents/cleared"
