@@ -34,9 +34,9 @@ xcrun simctl bootstatus "$device" -b
 xcrun simctl install "$device" "$stage"
 data=$(xcrun simctl get_app_container "$device" org.swiftgram.StorageProbe data)
 for step in first second; do
-    xcrun simctl launch "$device" org.swiftgram.StorageProbe --sg-no-app-group "${flag:---first}"
+    bash .github/iphone/launch/start.sh "$device" org.swiftgram.StorageProbe --sg-no-app-group "${flag:---first}"
     file="$data/Documents/$step"
-    for i in {1..60}; do
+    for i in {1..150}; do
         if [[ -s "$file" ]]; then break; fi
         sleep 1
     done

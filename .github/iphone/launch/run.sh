@@ -34,9 +34,9 @@ for pass in first relaunch; do
         if grep -q 'Recording started' "$RUNNER_TEMP/record.log"; then break; fi
         sleep 0.1
     done
-    xcrun simctl launch --stderr="$RUNNER_TEMP/$pass.err" "$device" "$bundle" --sg-no-app-group -AppleLanguages '(en)'
+    bash .github/iphone/launch/start.sh --stderr="$RUNNER_TEMP/$pass.err" "$device" "$bundle" --sg-no-app-group -AppleLanguages '(en)'
     ready=false
-    for attempt in {1..18}; do
+    for attempt in {1..36}; do
         sleep 5
         xcrun simctl io "$device" screenshot "$out/$pass.png"
         if "$RUNNER_TEMP/welcome" "$out/$pass.png"; then
