@@ -64,7 +64,7 @@ public enum ChatInfoData: Equatable {
 public enum ChatHistoryEntry: Identifiable, Comparable {
     case MessageEntry(EngineRawMessage, ChatPresentationData, Bool, EngineMessageHistoryEntryLocation?, ChatHistoryMessageSelection, ChatMessageEntryAttributes)
     case MessageGroupEntry(Int64, [(EngineRawMessage, Bool, ChatHistoryMessageSelection, ChatMessageEntryAttributes, EngineMessageHistoryEntryLocation?)], ChatPresentationData)
-    case DeletedEntry(EngineMessage.Index, ChatPresentationData)
+    case DeletedEntry(EngineMessage.Index, ChatPresentationData, String?)
     case UnreadEntry(EngineMessage.Index, ChatPresentationData)
     case ReplyCountEntry(EngineMessage.Index, Bool, Int, ChatPresentationData)
     case ChatInfoEntry(ChatInfoData, ChatPresentationData)
@@ -87,7 +87,7 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
             return UInt64(message.stableId) | ((type << 40))
         case let .MessageGroupEntry(groupInfo, _, _):
             return UInt64(bitPattern: groupInfo) | ((UInt64(2) << 40))
-        case let .DeletedEntry(index, _):
+        case let .DeletedEntry(index, _, _):
             return (UInt64(8) << 40) | UInt64(UInt32(bitPattern: index.id.id))
         case .UnreadEntry:
             return UInt64(4) << 40
@@ -109,7 +109,7 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
             return message.index
         case let .MessageGroupEntry(_, messages, _):
             return messages[messages.count - 1].0.index
-        case let .DeletedEntry(index, _), let .UnreadEntry(index, _):
+        case let .DeletedEntry(index, _, _), let .UnreadEntry(index, _):
             return index
         case let .ReplyCountEntry(index, _, _, _):
             return index
@@ -129,7 +129,7 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
                 return message.index
             case let .MessageGroupEntry(_, messages, _):
                 return messages[0].0.index
-            case let .DeletedEntry(index, _), let .UnreadEntry(index, _):
+            case let .DeletedEntry(index, _, _), let .UnreadEntry(index, _):
                 return index
             case let .ReplyCountEntry(index, _, _, _):
                 return index
@@ -294,9 +294,9 @@ public enum ChatHistoryEntry: Identifiable, Comparable {
                 } else {
                     return false
                 }
-            case let .DeletedEntry(index, data):
-                if case let .DeletedEntry(otherIndex, otherData) = rhs {
-                    return index == otherIndex && data === otherData
+            case let .DeletedEntry(index, data, text):
+                if case let .DeletedEntry(otherIndex, otherData, otherText) = rhs {
+                    return index == otherIndex && data === otherData && text == otherText
                 }
                 return false
             case let .UnreadEntry(lhsIndex, lhsPresentationData):

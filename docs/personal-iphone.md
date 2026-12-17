@@ -1,6 +1,16 @@
 # Swiftgram для своего iPhone
 
-Ветка [accounts-snow](https://github.com/ta7672099-blip/Telegram-iOS/tree/accounts-snow) начинается с [коммита рабочей версии](https://github.com/ta7672099-blip/Telegram-iOS/commit/7a618acaffcc2313ae320c2c428c2a9f29fe691c). В [GitHub Actions](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) всегда выбирайте **Use workflow from → accounts-snow**, иначе GitHub возьмёт прежнюю версию. Установка Xcode и Bazel на личный Mac не требуется.
+Ветка [local-text-history](https://github.com/ta7672099-blip/Telegram-iOS/tree/local-text-history) начинается с [коммита рабочей версии](https://github.com/ta7672099-blip/Telegram-iOS/commit/7a618acaffcc2313ae320c2c428c2a9f29fe691c). В [GitHub Actions](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) всегда выбирайте **Use workflow from → local-text-history**, иначе GitHub возьмёт прежнюю версию. Установка Xcode и Bazel на личный Mac не требуется.
+
+## Локальная история
+
+Откройте **чат → имя вверху → Ещё (…) → Локальная история → Включить**. По умолчанию функция выключена. Старый переключатель в «Оформлении» управляет только временными отметками. Для сохранения текста он не нужен.
+
+В обычном личном чате или группе без тем новые входящие тексты остаются на устройстве после подтверждённого удаления. Swiftgram читает последнюю версию из базы этого аккаунта перед удалением. Если её нет, получить текст по номеру сообщения нельзя. При автоудалении или защите содержимого сохранение недоступно. Секретные чаты, вложения, исчезающие сообщения и боты исключены.
+
+В том же меню **Очистить локальную историю** удаляет копии и начинает новый период сохранения. **Выключить и очистить** также отключает функцию. Это отдельная очистка, выполняемая на устройстве.
+
+Для возврата к [сборке №43](https://github.com/ta7672099-blip/Telegram-iOS/actions/runs/50073629350) оставлена ветка `accounts-snow` на `36ec9eab`. Перед возвратом можно выключить и очистить историю в каждом чате.
 
 ## Несколько аккаунтов
 
@@ -18,7 +28,7 @@
 
 ## Тестовый IPA без личных ключей
 
-В [Actions → Swiftgram iPhone](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) нажмите **Run workflow** и выберите режим **test**. Используйте ветку `accounts-snow`. После успешной проверки скачайте **Artifacts → Swiftgram.ipa** в течение семи дней. Это неподписанная сборка для физического iPhone. Секреты Telegram, пароль архива и профили Apple для этого режима не нужны.
+В [Actions → Swiftgram iPhone](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml) нажмите **Run workflow** и выберите режим **test**. Используйте ветку `local-text-history`. После успешной проверки скачайте **Artifacts → Swiftgram.ipa** в течение семи дней. Это неподписанная сборка для физического iPhone. Секреты Telegram, пароль архива и профили Apple для этого режима не нужны.
 
 В [шаблоне Telegram iOS](https://github.com/TelegramMessenger/Telegram-iOS/blob/master/build-system/template_minimal_development_configuration.json) для реквизитов стоят заглушки. Для теста используется только [публичный пример TDESKTOP_API_TEST](https://github.com/telegramdesktop/tdesktop/blob/dfb6feeb3d4fcfd7f956c89ab9b2519ae01eeea3/Telegram/cmake/telegram_options.cmake#L12-L35) из официального Telegram Desktop. Сборка проверяет SHA‑256 исходного файла. Telegram разрешает пример только для разработки и предупреждает о строгих ограничениях и ошибках входа. На iOS авторизация с этой конфигурацией не гарантирована. Не распространяйте тестовый IPA и не используйте его как постоянный клиент. Штатные серверы не переключаются на отдельную тестовую сеть.
 
@@ -28,7 +38,7 @@
 
 1. Откройте [Actions → Swiftgram iPhone](https://github.com/ta7672099-blip/Telegram-iOS/actions/workflows/build.yml). Для повторной сборки уже настроенного клиента перейдите к шагу 3.
 2. Создайте приложение в [Telegram](https://my.telegram.org/apps). В [Settings → Secrets and variables → Actions](https://github.com/ta7672099-blip/Telegram-iOS/settings/secrets/actions) через **New repository secret** добавьте значения из таблицы.
-3. Выберите **Run workflow → personal**. Выберите ветку `accounts-snow`. Первый шаг фиксирует SHA, который затем использует macOS. Запускать следует только доверенную ревизию.
+3. Выберите **Run workflow → personal**. Выберите ветку `local-text-history`. Первый шаг фиксирует SHA, который затем использует macOS. Запускать следует только доверенную ревизию.
 4. После успешной сборки откройте страницу запуска и раздел **Artifacts**. В публичном форке скачайте **Swiftgram.zip**, распакуйте архив с помощью программы с поддержкой ZIP AES‑256 и укажите свой пароль. На подпись передайте **Swiftgram.ipa**. В частном репозитории артефакт доступен напрямую как **Swiftgram.ipa**. Срок хранения составляет семь дней. SHA‑256 исходного IPA указан в сводке запуска.
 
 | Repository secret | Значение |
@@ -42,7 +52,7 @@ Swiftgram встраивает реквизиты Telegram в приложени
 ### Проверка запуска и дополнительные режимы
 
 * **personal** проверяет скрипты, настройки и выбор хранилища, затем собирает приложение для физического iPhone с вашими ключами. Этот режим не запускает симулятор.
-* **chat** записывает на симуляторе тестовый диалог без личных ключей и входа в Telegram. Для запуска из облака используйте `gh workflow run build.yml --ref accounts-snow -f build=chat`. Тест использует штатный CoreList, узлы входящих и исходящих сообщений и тот же код снега. Заголовок, фон и текст диалога тестовые. В артефакте **Swiftgram-chat** лежит `Swiftgram-snow.mp4`.
+* **chat** записывает на симуляторе тестовый диалог без личных ключей и входа в Telegram. Для запуска из облака используйте `gh workflow run build.yml --ref local-text-history -f build=chat`. Тест использует штатный CoreList, узлы входящих и исходящих сообщений и тот же код снега. Заголовок, фон и текст диалога тестовые. В артефакте **Swiftgram-chat** лежит `Swiftgram-snow.mp4`.
 * **preflight** проверяет скрипты, настройки и формат секретов в памяти на Linux без запроса macOS. Действительность ключей Telegram проверяется при входе.
 * **visual** записывает на симуляторе отдельную сцену с эффектами снега и шапочек.
 * **baseline** собирает исходный Swiftgram из коммита `b460f1d8948e725331b34981cc2a563aeeae97fd`. **validation** собирает изменённый код без личных ключей. Оба режима используют образ `xcode-27` и не публикуют IPA.

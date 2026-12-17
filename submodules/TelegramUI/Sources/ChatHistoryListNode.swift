@@ -264,8 +264,8 @@ private func mappedInsertEntries(context: AccountContext, chatLocation: ChatLoca
                         item = ListMessageItem(presentationData: presentationData, systemStyle: systemStyle, context: context, chatLocation: chatLocation, interaction: ListMessageItemInteraction(controllerInteraction: controllerInteraction), message: messages[0].0, selection: .none, displayHeader: false)
                 }
                 return ChatHistoryListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: item, directionHint: entry.directionHint)
-            case let .DeletedEntry(index, presentationData):
-                let item = ChatReplyCountItem(index: index, isComments: false, count: 0, presentationData: presentationData, context: context, controllerInteraction: controllerInteraction, statusText: "Сообщение удалено")
+            case let .DeletedEntry(index, presentationData, deletedText):
+                let item = ChatReplyCountItem(index: index, isComments: false, count: 0, presentationData: presentationData, context: context, controllerInteraction: controllerInteraction, statusText: "Сообщение удалено", deletedText: deletedText)
                 return ChatHistoryListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: item, directionHint: entry.directionHint)
             case let .UnreadEntry(_, presentationData):
                 return ChatHistoryListViewInsertItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: ChatUnreadItem(index: entry.entry.index, presentationData: presentationData, controllerInteraction: controllerInteraction, context: context), directionHint: entry.directionHint)
@@ -322,8 +322,8 @@ private func mappedUpdateEntries(context: AccountContext, chatLocation: ChatLoca
                         item = ListMessageItem(presentationData: presentationData, systemStyle: systemStyle, context: context, chatLocation: chatLocation, interaction: ListMessageItemInteraction(controllerInteraction: controllerInteraction), message: messages[0].0, selection: .none, displayHeader: false)
                 }
                 return ChatHistoryListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: item, directionHint: entry.directionHint)
-            case let .DeletedEntry(index, presentationData):
-                let item = ChatReplyCountItem(index: index, isComments: false, count: 0, presentationData: presentationData, context: context, controllerInteraction: controllerInteraction, statusText: "Сообщение удалено")
+            case let .DeletedEntry(index, presentationData, deletedText):
+                let item = ChatReplyCountItem(index: index, isComments: false, count: 0, presentationData: presentationData, context: context, controllerInteraction: controllerInteraction, statusText: "Сообщение удалено", deletedText: deletedText)
                 return ChatHistoryListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: item, directionHint: entry.directionHint)
             case let .UnreadEntry(_, presentationData):
                 return ChatHistoryListViewUpdateItem(index: entry.index, previousIndex: entry.previousIndex, stableId: entry.entry.stableId, item: ChatUnreadItem(index: entry.entry.index, presentationData: presentationData, controllerInteraction: controllerInteraction, context: context), directionHint: entry.directionHint)
@@ -1877,6 +1877,13 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             translationState = .single(nil)
         }
         
+        let localRows: Signal<[LocalTextHistory.Row], NoError>
+        if case let .peer(peerId) = chatLocation, peerId.namespace != Namespaces.Peer.SecretChat, subject == nil, mode == .bubbles {
+            localRows = LocalTextHistory.rows(account: context.account, peerId: peerId)
+        } else {
+            localRows = .single([])
+        }
+
         let showDeletionMarkers = Signal<Bool, NoError> { subscriber in
             let token = NotificationCenter.default.addObserver(forName: SGPersonalOption.deletionMarkers.changed, object: nil, queue: .main) { _ in
                 subscriber.putNext(SGPersonalOption.deletionMarkers.enabled)
@@ -1892,7 +1899,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             self.scrollToMessageIdPromise.get(),
             self.chatHasBotsPromise.get(),
             self.allAdMessagesPromise.get(),
-            showDeletionMarkers
+            combineLatest(showDeletionMarkers, localRows)
         )
         
         let contentSettings = self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Configuration.ContentSettings())
@@ -2007,7 +2014,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             contentSettings |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_contentSettings")
         ) |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_firstChatHistoryTransition")).startStrict(next: { [weak self] sharedData, /* MARK: Swiftgram */ update, chatPresentationData, selectedMessages, updatingMedia, networkType, preferredStoryHighQuality, animatedEmojiAndGiftStickers, additionalAnimatedEmojiStickers, customChannelDiscussionReadState, customThreadOutgoingReadState, availableReactions, availableMessageEffects, savedMessageTags, defaultReaction, accountPeer, accountCountry, suggestAudioTranscription, promises, topicAuthorId, translationState, maxReadStoryId, recommendedChannels, audioTranscriptionTrial, chatThemes, deviceContactsNumbers, contentSettings in
             let (animatedEmojiStickers, premiumGiftStickers, tonGiftStickers) = animatedEmojiAndGiftStickers
-            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages, deletionMarkersEnabled) = promises
+            let (historyAppearsCleared, pendingUnpinnedAllMessages, pendingRemovedMessages, currentlyPlayingMessageIdAndType, scrollToMessageId, chatHasBots, allAdMessages, deletionSettings) = promises
             
             if measure_isFirstTime {
                 measure_isFirstTime = false
@@ -2301,7 +2308,8 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
                 let previousChatHistoryEntriesForViewState = chatHistoryEntriesForViewState.with({ $0 })
                 let (filteredEntries, updatedChatHistoryEntriesForViewState) = chatHistoryEntriesForView(
                     currentState: previousChatHistoryEntriesForViewState,
-                    showDeletionMarkers: deletionMarkersEnabled,
+                    showDeletionMarkers: deletionSettings.0,
+                    localRows: isCopyProtectionEnabled ? [] : deletionSettings.1,
                     context: context,
                     location: chatLocation,
                     subject: subject,

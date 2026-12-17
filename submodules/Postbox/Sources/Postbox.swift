@@ -209,6 +209,12 @@ public final class Transaction {
         self.postbox?.removeAllMessagesWithForwardAuthor(peerId, forwardAuthorId: forwardAuthorId, namespace: namespace, forEachMedia: forEachMedia)
     }
     
+    /// Reserve a point in the insertion sequence without adding a message.
+    public func reserveMessageStableId() -> UInt32 {
+        assert(!self.disposed)
+        return self.postbox!.messageHistoryMetadataTable.getNextStableMessageIndexId()
+    }
+
     public func messageIdsForGlobalIds(_ ids: [Int32]) -> [MessageId] {
         assert(!self.disposed)
         if let postbox = self.postbox {

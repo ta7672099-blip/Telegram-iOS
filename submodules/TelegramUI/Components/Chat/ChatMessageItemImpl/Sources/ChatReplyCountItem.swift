@@ -19,6 +19,7 @@ public class ChatReplyCountItem: ListViewItem, ChatHistoryItemWithHeaders {
     public let isComments: Bool
     public let count: Int
     fileprivate let statusText: String?
+    fileprivate let deletedText: String?
     public let presentationData: ChatPresentationData
     public let header: ChatMessageDateHeader
     public let controllerInteraction: ChatControllerInteraction
@@ -33,11 +34,12 @@ public class ChatReplyCountItem: ListViewItem, ChatHistoryItemWithHeaders {
         return AnyEquatable(ChatHistoryItemNeighbor.replyCount(dateHeaderId: self.header.id))
     }
 
-    public init(index: EngineMessage.Index, isComments: Bool, count: Int, presentationData: ChatPresentationData, context: AccountContext, controllerInteraction: ChatControllerInteraction, statusText: String? = nil) {
+    public init(index: EngineMessage.Index, isComments: Bool, count: Int, presentationData: ChatPresentationData, context: AccountContext, controllerInteraction: ChatControllerInteraction, statusText: String? = nil, deletedText: String? = nil) {
         self.index = index
         self.isComments = isComments
         self.count = count
         self.statusText = statusText
+        self.deletedText = deletedText
         self.presentationData = presentationData
         self.header = ChatMessageDateHeader(timestamp: index.timestamp, separableThreadId: nil, scheduled: false, displayHeader: nil, presentationData: presentationData, controllerInteraction: controllerInteraction, context: context)
         self.controllerInteraction = controllerInteraction
@@ -145,7 +147,14 @@ public class ChatReplyCountItemNode: ListViewItemNode {
             let isBubbleless = !item.presentationData.chatBubbleCorners.bubbleMode
             let textColor = isBubbleless ? item.presentationData.theme.theme.list.itemPrimaryTextColor : serviceMessageColorComponents(theme: item.presentationData.theme.theme, wallpaper: item.presentationData.theme.wallpaper).primaryText
             
-            let attributedString = NSAttributedString(string: text, font: Font.regular(13.0), textColor: textColor)
+            let attributedString: NSAttributedString
+            if let body = item.deletedText {
+                let content = NSMutableAttributedString(attributedString: NSAttributedString(string: body, font: Font.regular(16.0), textColor: textColor))
+                content.append(NSAttributedString(string: "\nУдалено", font: Font.regular(12.0), textColor: textColor.withAlphaComponent(0.85)))
+                attributedString = content
+            } else {
+                attributedString = NSAttributedString(string: text, font: Font.regular(13.0), textColor: textColor)
+            }
             
             let (labelLayout, apply) = makeLabelLayout(TextNodeLayoutArguments(attributedString: attributedString, backgroundColor: nil, maximumNumberOfLines: 0, truncationType: .end, constrainedSize: CGSize(width: params.width - 32.0, height: CGFloat.greatestFiniteMagnitude), alignment: .center, cutout: nil, insets: UIEdgeInsets()))
             
@@ -198,7 +207,7 @@ public class ChatReplyCountItemNode: ListViewItemNode {
                         backgroundNode.frame = baseBackgroundFrame
 
                         backgroundNode.clipsToBounds = true
-                        backgroundNode.cornerRadius = baseBackgroundFrame.height / 2.0
+                        backgroundNode.cornerRadius = min(12.0, baseBackgroundFrame.height / 2.0)
 
                         if let (rect, size) = strongSelf.absoluteRect {
                             strongSelf.updateAbsoluteRect(rect, within: size)
@@ -219,7 +228,7 @@ public class ChatReplyCountItemNode: ListViewItemNode {
                             strongSelf.view.insertSubview(glassPillView, belowSubview: strongSelf.labelNode.view)
                         }
                         glassPillView.frame = baseBackgroundFrame
-                        glassPillView.update(size: baseBackgroundFrame.size, cornerRadius: baseBackgroundFrame.height * 0.5, isDark: item.presentationData.theme.theme.overallDarkAppearance, tint: .panel)
+                        glassPillView.update(size: baseBackgroundFrame.size, cornerRadius: min(12.0, baseBackgroundFrame.height * 0.5), isDark: item.presentationData.theme.theme.overallDarkAppearance, tint: .panel)
                     } else if let glassPillView = strongSelf.glassPillView {
                         strongSelf.glassPillView = nil
                         glassPillView.removeFromSuperview()

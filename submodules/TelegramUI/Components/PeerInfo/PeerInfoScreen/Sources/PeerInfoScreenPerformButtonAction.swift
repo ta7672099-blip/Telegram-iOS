@@ -443,6 +443,15 @@ extension PeerInfoScreenNode {
                     }
                 }
                 
+                if data.threadData == nil, chatPeer.id != strongSelf.context.account.peerId, supportsLocalTextHistory(chatPeer) {
+                    items.append(.action(ContextMenuActionItem(text: "Локальная история", icon: { theme in
+                        generateTintedImage(image: UIImage(systemName: "clock.arrow.circlepath"), color: theme.contextMenu.primaryColor)
+                    }, action: { [weak self] _, finish in
+                        finish(.dismissWithoutContent)
+                        self?.openLocalTextHistory(peerId: chatPeer.id)
+                    })))
+                }
+
                 if filteredButtons.contains(.call) {
                     items.append(.action(ContextMenuActionItem(text: presentationData.strings.PeerInfo_ButtonCall, icon: { theme in
                         generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Call"), color: theme.contextMenu.primaryColor)

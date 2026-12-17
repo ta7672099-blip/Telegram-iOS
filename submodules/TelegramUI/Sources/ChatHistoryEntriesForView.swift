@@ -65,6 +65,7 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
     showDeletionMarkers: Bool,
+    localRows: [LocalTextHistory.Row],
     context: AccountContext,
     location: ChatLocation,
     subject: ChatControllerSubject?,
@@ -886,38 +887,56 @@ func chatHistoryEntriesForView(
     }
     
     // A missing row can also mean pagination, filtering, local undo or album regrouping.
-    // Require a previously rendered ordinary message AND a confirmed remote deletion.
-    if showDeletionMarkers, groupMessages, subject == nil, view.tag == nil,
+    // Transient markers require a rendered message. Saved rows already have server confirmation.
+    if (showDeletionMarkers || !localRows.isEmpty), groupMessages, subject == nil, view.tag == nil,
        case let .peer(peerId) = location, peerId.namespace != Namespaces.Peer.SecretChat,
        !view.isLoading, !view.isAnchorOnlyWhileLoading {
-        var eligible = Set<MessageIndex>()
-        for case let .MessageEntry(message, _, _, _, _, _) in entries {
-            guard message.id.peerId == peerId, message.id.namespace == Namespaces.Message.Cloud,
-                  message.id.id > 0, message.groupingKey == nil, message.adAttribute == nil,
-                  message.minAutoremoveOrClearTimeout == nil, !message.isEphemeral, message.activeEphemeralReplacementMessage == nil,
-                  !message.media.contains(where: { $0 is TelegramMediaExpiredContent || $0 is TelegramMediaAction }),
-                  let peer = message.peers[peerId] else { continue }
-            if let channel = peer as? TelegramChannel {
-                guard case .group = channel.info else { continue }
-            } else if !(peer is TelegramUser || peer is TelegramGroup) {
-                continue
+        let present = Set(view.entries.map { $0.message.index })
+        let hasEarlier = view.earlierId != nil || view.holeEarlier
+        let hasLater = view.laterId != nil || view.holeLater
+        var indices: [MessageIndex] = []
+        if showDeletionMarkers {
+            var eligible = Set<MessageIndex>()
+            for case let .MessageEntry(message, _, _, _, _, _) in entries {
+                guard message.id.peerId == peerId, message.id.namespace == Namespaces.Message.Cloud,
+                      message.id.id > 0, message.groupingKey == nil, message.adAttribute == nil,
+                      message.minAutoremoveOrClearTimeout == nil, !message.isEphemeral, message.activeEphemeralReplacementMessage == nil,
+                      !message.media.contains(where: { $0 is TelegramMediaExpiredContent || $0 is TelegramMediaAction }),
+                      let peer = message.peers[peerId] else { continue }
+                if let channel = peer as? TelegramChannel {
+                    guard case .group = channel.info else { continue }
+                } else if !(peer is TelegramUser || peer is TelegramGroup) {
+                    continue
+                }
+                eligible.insert(message.index)
             }
-            eligible.insert(message.index)
+            indices = currentState.deletions.update(
+                eligible: eligible, present: present,
+                hasEarlier: hasEarlier,
+                hasLater: hasLater,
+                confirmed: { missing in
+                    let deleted = Set(context.engine.messages.synchronouslyIsMessageDeletedRemotely(ids: missing.map { $0.id }))
+                    return missing.filter { deleted.contains($0.id) }
+                }
+            )
+        } else {
+            currentState.deletions = DeletionMarkers()
         }
-        let indices = currentState.deletions.update(
-            eligible: eligible, present: Set(view.entries.map { $0.message.index }),
-            hasEarlier: view.earlierId != nil || view.holeEarlier,
-            hasLater: view.laterId != nil || view.holeLater,
-            confirmed: { missing in
-                let deleted = Set(context.engine.messages.synchronouslyIsMessageDeletedRemotely(ids: missing.map { $0.id }))
-                return missing.filter { deleted.contains($0.id) }
-            }
-        )
+
+        var saved: [MessageIndex: String] = [:]
+        if !localRows.isEmpty, LocalTextHistory.allowed(cachedData) {
+            saved = LocalTextHistory.visibleRows(localRows, peerId: peerId, present: present, hasEarlier: hasEarlier, hasLater: hasLater)
+            // A live marker and an archived row have the same stable identity.
+            let savedIds = Set(saved.keys.map { $0.id })
+            indices.removeAll { savedIds.contains($0.id) }
+            indices.append(contentsOf: saved.keys)
+            indices.sort()
+        }
         for index in indices {
             // An album occupying this position cannot be safely split.
             if entries.contains(where: { $0.firstIndex <= index && index <= $0.index }) { continue }
             let offset = entries.firstIndex(where: { $0.firstIndex > index }) ?? entries.endIndex
-            entries.insert(.DeletedEntry(index, presentationData), at: offset)
+            entries.insert(.DeletedEntry(index, presentationData, saved[index]), at: offset)
         }
     } else {
         currentState.deletions = DeletionMarkers()

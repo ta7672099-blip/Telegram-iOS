@@ -1112,3 +1112,16 @@ gets a shrunk test before its fix. The comparison with master, and every model r
   `docs/superpowers/specs/2026-10-15-difference-too-long-design.md` (the differenceTooLong rules).
 - `docs/superpowers/plans/`: the stage plans, kept as history.
 - `docs/superpowers/plans/2026-10-14-state-sync-foundation/followups.md`: what each stage parked.
+
+### Opt-in local text history (personal build)
+
+The receiving account's Postbox allocates a stable-id boundary on opt-in and clear.
+The original cloud message is the only live copy. Updates keep its stable id,
+so editing an older message cannot opt it in. The top cloud id and server time
+exclude older pages loaded later. Before replay removes global ids (resolved
+while still indexed) or channel ids, LocalTextHistory reads eligible incoming
+plain text and writes the peer's archive in the same transaction. The confirmed
+history-fill and validation paths also capture before removal. Local interactive
+deletes, timeouts and view eviction do not call capture. The archive never
+reinserts cloud messages or modifies unread counts. A preferences view feeds
+the existing DeletedEntry in the chat window. Disabling removes the entry.
