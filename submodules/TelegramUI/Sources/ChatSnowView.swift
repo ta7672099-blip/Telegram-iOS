@@ -12,7 +12,7 @@ final class ChatSnowView: UIView {
     private let visibleBubbles: () -> [(UInt32, CALayer)]
     private var particles: [(ChatSnowflake, CALayer)] = []
     private var lastTime: CFTimeInterval = 0
-    private var active = true
+    private var active = UIApplication.shared.applicationState == .active
     var visible = false {
         didSet { self.updateActivity() }
     }
@@ -55,8 +55,7 @@ final class ChatSnowView: UIView {
               !UIAccessibility.isReduceMotionEnabled else {
             self.link?.invalidate()
             self.link = nil
-            for (_, layer) in self.particles { layer.removeFromSuperlayer() }
-            self.particles.removeAll()
+            self.clearParticles()
             return
         }
         if self.link == nil {
@@ -68,20 +67,47 @@ final class ChatSnowView: UIView {
         }
     }
 
-    private static let image = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { renderer in
+    private func clearParticles() {
+        for (_, layer) in self.particles { layer.removeFromSuperlayer() }
+        self.particles.removeAll()
+    }
+
+    // The bottom spoke ends at y = 9. Use this same point as the layer anchor in
+    // flight and at rest, so shrinking never lifts a flake off its message.
+    private static let image = UIGraphicsImageRenderer(size: CGSize(width: 10, height: 10)).image { renderer in
         let context = renderer.cgContext
-        context.translateBy(x: 4, y: 4)
+        context.translateBy(x: 5, y: 5)
         context.setLineCap(.round)
-        context.setLineWidth(1.15)
+        context.setLineWidth(1.0)
         context.setStrokeColor(UIColor.white.cgColor)
-        context.setShadow(offset: .zero, blur: 1, color: UIColor(red: 0.13, green: 0.43, blue: 0.67, alpha: 0.65).cgColor)
-        for _ in 0 ..< 3 {
-            context.move(to: CGPoint(x: -2.9, y: 0))
-            context.addLine(to: CGPoint(x: 2.9, y: 0))
-            context.strokePath()
+        context.setShadow(offset: .zero, blur: 1.2, color: UIColor(red: 0.06, green: 0.28, blue: 0.54, alpha: 0.9).cgColor)
+        for _ in 0 ..< 6 {
+            context.move(to: .zero)
+            context.addLine(to: CGPoint(x: 0, y: 3.6))
+            for x in [-1.0, 1.0] {
+                context.move(to: CGPoint(x: 0, y: 1.9))
+                context.addLine(to: CGPoint(x: x, y: 2.8))
+            }
             context.rotate(by: .pi / 3)
         }
+        context.strokePath()
     }.cgImage
+
+    private func spawn(bounds: CGRect, seed: Bool, surfaces: [ChatSnowflake.Surface]) -> ChatSnowflake {
+        if self.particles.count.isMultiple(of: 3) || (!seed && Bool.random()) {
+            for target in surfaces.shuffled() where target.frame.width > 32 {
+                let edge = target.frame.insetBy(dx: target.inset, dy: 0)
+                let x = CGFloat.random(in: edge.minX ... edge.maxX)
+                guard var start = ChatSnowflake.approach(target, x: x, bounds: bounds, surfaces: surfaces) else { continue }
+                if seed {
+                    start.y = max(start.y, target.frame.minY - CGFloat.random(in: 25 ... 75))
+                }
+                return ChatSnowflake(position: start, speed: CGFloat.random(in: 24 ... 38), canLand: true)
+            }
+        }
+        let start = CGPoint(x: CGFloat.random(in: 0 ... bounds.width), y: seed ? CGFloat.random(in: 0 ... bounds.height) : 0)
+        return ChatSnowflake(position: start, speed: CGFloat.random(in: 16 ... 34), canLand: Bool.random())
+    }
 
     private func tick() {
         guard let parent = self.superview else { return }
@@ -89,14 +115,14 @@ final class ChatSnowView: UIView {
         let dt = CGFloat(min(now - self.lastTime, 0.08))
         self.lastTime = now
         let rect = self.viewport(parent).intersection(parent.bounds)
-        guard !rect.isEmpty else { return }
+        guard !rect.isEmpty else { self.clearParticles(); return }
         if self.frame != rect { self.frame = rect }
 
         var surfaces: [ChatSnowflake.Surface] = []
         var layers: [UInt32: CALayer] = [:]
         for (id, layer) in self.visibleBubbles() {
             let frame = layer.convert(layer.bounds, to: self.layer)
-            guard frame.width > 32, self.bounds.contains(CGPoint(x: frame.midX, y: frame.minY)) else { continue }
+            guard frame.width > 32, self.bounds.intersects(frame) else { continue }
             surfaces.append(.init(id: id, frame: frame))
             layers[id] = layer
         }
@@ -109,31 +135,37 @@ final class ChatSnowView: UIView {
         while self.particles.count < count {
             let layer = CALayer()
             layer.contents = Self.image
-            let side = CGFloat.random(in: 3.5 ... 7.5)
+            let flake = self.spawn(bounds: self.bounds, seed: seed, surfaces: surfaces)
+            let side = flake.canLand ? CGFloat.random(in: 8 ... 10) : CGFloat.random(in: 4 ... 6)
+            layer.anchorPoint = CGPoint(x: 0.5, y: 0.9)
             layer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
             self.layer.addSublayer(layer)
-            let start = CGPoint(x: CGFloat.random(in: 0 ... rect.width), y: seed ? CGFloat.random(in: 0 ... rect.height) : -4)
-            self.particles.append((ChatSnowflake(position: start, speed: CGFloat.random(in: 15 ... 34), canLand: Bool.random()), layer))
+            self.particles.append((flake, layer))
         }
         for i in self.particles.indices.reversed() {
             var flake = self.particles[i].0
             let layer = self.particles[i].1
+            let previous = flake.restingOn
             guard i < count, flake.advance(seconds: dt, time: CGFloat(now), bounds: self.bounds, surfaces: surfaces) else {
                 layer.removeFromSuperlayer()
                 self.particles.remove(at: i)
                 continue
             }
-            if let id = flake.restingOn, let bubble = layers[id] {
-                // Inherit the actual bubble transform, even during interactive scrolling and spring animations.
-                if layer.superlayer !== bubble { bubble.addSublayer(layer) }
-                layer.position = CGPoint(x: bubble.bounds.minX + flake.fraction * bubble.bounds.width, y: bubble.bounds.minY - 0.8)
-                layer.opacity = Float(flake.opacity)
-                let scale = 0.3 + 0.7 * flake.opacity
-                layer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale * 0.65))
+            if let id = flake.restingOn {
+                // Both the message and its background layer must still match. Never
+                // transfer a settled flake to a replacement or recycled bubble.
+                guard let bubble = layers[id], previous == nil || layer.superlayer === bubble else {
+                    layer.removeFromSuperlayer()
+                    self.particles.remove(at: i)
+                    continue
+                }
+                if previous == nil { bubble.addSublayer(layer) }
+                layer.position = CGPoint(x: bubble.bounds.minX + flake.fraction * bubble.bounds.width, y: bubble.bounds.minY)
+                layer.setAffineTransform(CGAffineTransform(scaleX: flake.scale, y: flake.scale))
             } else {
                 layer.position = flake.position
-                layer.opacity = 0.72
             }
+            layer.opacity = Float(flake.opacity) * (flake.canLand ? 0.96 : 0.67)
             self.particles[i].0 = flake
         }
     }

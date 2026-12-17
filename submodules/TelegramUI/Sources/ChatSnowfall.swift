@@ -1,11 +1,23 @@
 import Foundation
 
-/// Positions are in the chat's unrotated coordinate space, except for landed flakes.
+/// All positions describe the lower tip of a flake in the unrotated chat viewport.
 struct ChatSnowflake {
     struct Surface {
         let id: UInt32
         let frame: CGRect
+
+        // Stay clear of both the tail and the rounded corners, on either side.
+        var inset: CGFloat { min(23, frame.width * 0.4) }
+
+        func accepts(x: CGFloat, bounds: CGRect) -> Bool {
+            return frame.width > 32 && x >= frame.minX + inset && x <= frame.maxX - inset
+                && bounds.insetBy(dx: 5, dy: 0).contains(CGPoint(x: x, y: frame.minY))
+                && frame.minY >= bounds.minY + 10
+        }
     }
+
+    static let hold: CGFloat = 1.15
+    static let melt: CGFloat = 1.65
 
     private(set) var position: CGPoint
     let speed: CGFloat
@@ -20,31 +32,56 @@ struct ChatSnowflake {
         self.canLand = canLand
     }
 
-    var opacity: CGFloat {
-        return max(0, min(1, (2.4 - self.age) / 1.2))
+    /// Keep a few unobstructed approaches in the lower half of a dense chat, too.
+    /// New flakes start above the viewport or emerge from behind an earlier row.
+    static func approach(_ target: Surface, x: CGFloat, bounds: CGRect, surfaces: [Surface]) -> CGPoint? {
+        guard target.accepts(x: x, bounds: bounds) else { return nil }
+        var startY = bounds.minY
+        for other in surfaces where other.id != target.id && other.frame.minY < target.frame.minY {
+            if x >= other.frame.minX - 6 && x <= other.frame.maxX + 6 {
+                startY = max(startY, other.frame.maxY)
+            }
+        }
+        guard target.frame.minY - startY >= 30 else { return nil }
+        return CGPoint(x: x, y: startY)
     }
+
+    var opacity: CGFloat {
+        let t = min(1, max(0, (self.age - Self.hold) / Self.melt))
+        return (1 - t) * (1 - t) * (1 + 2 * t)
+    }
+
+    var scale: CGFloat { sqrt(self.opacity) }
 
     /// False retires a flake when its message disappears, it melts, or it leaves the viewport.
     mutating func advance(seconds: CGFloat, time: CGFloat, bounds: CGRect, surfaces: [Surface]) -> Bool {
         if let id = self.restingOn {
             self.age += seconds
-            return self.opacity > 0 && surfaces.contains(where: { $0.id == id })
+            guard self.age < Self.hold + Self.melt,
+                  let surface = surfaces.first(where: { $0.id == id }) else { return false }
+            let x = surface.frame.minX + self.fraction * surface.frame.width
+            self.position = CGPoint(x: x, y: surface.frame.minY)
+            return surface.accepts(x: x, bounds: bounds)
         }
-        let y = self.position.y
-        self.position.y += self.speed * seconds
-        self.position.x += sin(time * 0.9 + self.speed) * 5 * seconds
-        if self.canLand {
+
+        let from = self.position
+        let dx = sin(time * 0.9 + self.speed) * 4 * seconds
+        let dy = self.speed * seconds
+        self.position = CGPoint(x: from.x + dx, y: from.y + dy)
+        if self.canLand && dy > 0 {
+            // Intersect the actual path, even if a slow frame crosses more than one edge.
             for surface in surfaces {
-                let frame = surface.frame
-                let top = frame.minY - 1
-                if y < top, self.position.y >= top, self.position.x > frame.minX + 16,
-                   self.position.x < frame.maxX - 16, bounds.contains(self.position) {
-                    self.restingOn = surface.id
-                    self.fraction = (self.position.x - frame.minX) / frame.width
-                    break
-                }
+                let top = surface.frame.minY
+                guard from.y < top, self.position.y >= top else { continue }
+                let x = from.x + dx * ((top - from.y) / dy)
+                guard surface.accepts(x: x, bounds: bounds) else { continue }
+                let clearance = CGRect(x: x - 5, y: top - 10, width: 10, height: 10)
+                guard !surfaces.contains(where: { $0.id != surface.id && $0.frame.intersects(clearance) }) else { continue }
+                self.position = CGPoint(x: x, y: top)
+                self.restingOn = surface.id
+                self.fraction = (x - surface.frame.minX) / surface.frame.width
             }
         }
-        return self.position.y <= bounds.maxY + 4
+        return self.position.y <= bounds.maxY + 10
     }
 }

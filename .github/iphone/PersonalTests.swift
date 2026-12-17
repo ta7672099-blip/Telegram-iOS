@@ -58,12 +58,43 @@ struct PersonalTests {
         }
         precondition(slow.position.y < fast.position.y && fast.restingOn == bubble.id && slow.restingOn == nil)
         let fraction = fast.fraction
+        let hit = fast.position
+        precondition(hit.y == bubble.frame.minY)
         let scrolled = ChatSnowflake.Surface(id: 81, frame: bubble.frame.offsetBy(dx: 25, dy: 45))
-        precondition(fast.advance(seconds: 1.6, time: 2, bounds: bounds, surfaces: [scrolled]))
-        precondition(fast.fraction == fraction && fast.opacity > 0 && fast.opacity < 1)
+        precondition(fast.advance(seconds: ChatSnowflake.hold, time: 2, bounds: bounds, surfaces: [scrolled]))
+        precondition(fast.position.y == hit.y + 45 && abs(fast.position.x - hit.x - 25) < 0.001)
+        precondition(fast.fraction == fraction && fast.opacity == 1 && fast.scale == 1)
         var recycled = fast
         precondition(!recycled.advance(seconds: 0.1, time: 2, bounds: bounds, surfaces: [.init(id: 82, frame: bubble.frame)]))
-        precondition(!fast.advance(seconds: 1, time: 3, bounds: bounds, surfaces: [scrolled]))
+        var offscreen = fast
+        precondition(!offscreen.advance(seconds: 0.01, time: 2, bounds: bounds, surfaces: [
+            .init(id: 81, frame: bubble.frame.offsetBy(dx: 0, dy: -100))
+        ]))
+        let fixedTip = fast.position
+        for step in 1 ... 49 {
+            let previous = fast
+            precondition(fast.advance(seconds: ChatSnowflake.melt / 50, time: 2, bounds: bounds, surfaces: [scrolled]))
+            precondition(fast.position == fixedTip && fast.scale < previous.scale && fast.opacity < previous.opacity)
+            if step == 25 { precondition(abs(fast.opacity - 0.5) < 0.001) }
+        }
+        precondition(!fast.advance(seconds: 0.04, time: 3, bounds: bounds, surfaces: [scrolled]))
+        precondition(fast.scale == 0 && fast.opacity == 0)
+        // A dropped frame must leave the tip on the first crossed edge, in either column.
+        for x in [CGFloat(10), 175] {
+            let upper = ChatSnowflake.Surface(id: 1, frame: CGRect(x: x, y: 70, width: 200, height: 36))
+            let lower = ChatSnowflake.Surface(id: 2, frame: upper.frame.offsetBy(dx: 0, dy: 96))
+            var flake = ChatSnowflake(position: CGPoint(x: x + 80, y: 69), speed: 30, canLand: true)
+            precondition(flake.advance(seconds: 4, time: 1, bounds: bounds, surfaces: [lower, upper]))
+            precondition(flake.restingOn == 1 && flake.position.y == 70 && abs(flake.position.x - x - 80) <= 4 / 30)
+            let start = ChatSnowflake.approach(lower, x: x + 80, bounds: bounds, surfaces: [upper, lower])
+            precondition(start?.y == upper.frame.maxY)
+            let obscured = ChatSnowflake.Surface(id: 3, frame: lower.frame.offsetBy(dx: 0, dy: -40))
+            precondition(ChatSnowflake.approach(lower, x: x + 80, bounds: bounds, surfaces: [obscured]) == nil)
+            var hidden = ChatSnowflake(position: CGPoint(x: x + 80, y: 165), speed: 30, canLand: true)
+            precondition(hidden.advance(seconds: 0.1, time: 1, bounds: bounds, surfaces: [obscured, lower]))
+            precondition(hidden.restingOn == nil)
+        }
+        print("PASS • both columns, first contact, occlusion, scrolling, reuse, fixed tip and melting")
         var corner = ChatSnowflake(position: CGPoint(x: 51, y: 88), speed: 20, canLand: true)
         precondition(corner.advance(seconds: 0.1, time: 1, bounds: bounds, surfaces: [bubble]))
         precondition(corner.restingOn == nil)

@@ -2,7 +2,7 @@ import UIKit
 
 // Expected: the hat stays on the avatar, flakes fall behind labels and settle at the
 // upper edges, attached flakes move with the rows during the scroll and fade within
-// 2.4 s, all flakes disappear when visibility is switched off at the end.
+// 2.8 s, all flakes disappear when visibility is switched off at the end.
 @main
 final class Scene: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
@@ -41,7 +41,7 @@ final class Scene: UIResponder, UIApplicationDelegate {
         frames += 1
         let scroll = CGFloat(max(0, min(1, (elapsed - 3) / 0.8)))
         rows.transform = CGAffineTransform(translationX: 0, y: -42 * scroll)
-        let children = surfaces.flatMap { $0.1.sublayers ?? [] }.filter { $0.bounds.width <= 8 && $0.position.y < 0 }
+        let children = surfaces.flatMap { $0.1.sublayers ?? [] }.filter { $0.bounds.width <= 10 && $0.position.y == 0 && $0.anchorPoint.y == 0.9 }
         sawSettledSnow = sawSettledSnow || !children.isEmpty
         sawMeltingSnow = sawMeltingSnow || children.contains { $0.opacity > 0 && $0.opacity < 0.95 }
         if elapsed > 7 && snow.visible {
@@ -49,7 +49,7 @@ final class Scene: UIResponder, UIApplicationDelegate {
             precondition(snow.layer.sublayers?.isEmpty ?? true)
         }
         if elapsed > 8 {
-            precondition(children.isEmpty && !snow.visible)
+            precondition(children.isEmpty && !snow.visible && sawSettledSnow && sawMeltingSnow)
             link.invalidate()
             signal("done")
         }
