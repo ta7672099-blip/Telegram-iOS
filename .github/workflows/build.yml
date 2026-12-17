@@ -15,6 +15,7 @@ on:
           - personal
           - preflight
           - visual
+          - chat
           - validation
 
 permissions:
@@ -84,10 +85,10 @@ jobs:
   iphone:
     if: inputs.build != 'preflight' && inputs.build != 'visual'
     needs: checks
-    runs-on: ${{ (inputs.build == 'personal' || inputs.build == 'test') && 'macos-26-intel' || 'xcode-27' }}
+    runs-on: ${{ (inputs.build == 'personal' || inputs.build == 'test' || inputs.build == 'chat') && 'macos-26-intel' || 'xcode-27' }}
     timeout-minutes: 360
     env:
-      MODE: ${{ inputs.build }}
+      MODE: ${{ inputs.build == 'chat' && 'validation' || inputs.build }}
       VISIBILITY: ${{ github.event.repository.visibility }}
     steps:
       - name: Fetch build tools at the selected revision
@@ -122,7 +123,7 @@ jobs:
           persist-credentials: false
 
       - name: Select Intel host tools for the alternate iPhone build
-        if: inputs.build == 'test' || inputs.build == 'personal'
+        if: inputs.build == 'test' || inputs.build == 'personal' || inputs.build == 'chat'
         working-directory: client
         run: |
           set -euo pipefail
@@ -172,7 +173,51 @@ jobs:
           command -v 7z || command -v 7zz || brew install sevenzip
           df -h .
 
+      - name: Restore only the offline test chat's simulator objects
+        if: inputs.build == 'chat'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/chat-cache
+          key: chat-x86-26-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: chat-x86-26-v1-
+
+      - name: Build the real chat list and message bubbles with an offline test account
+        id: chat_build
+        if: inputs.build == 'chat'
+        working-directory: client
+        run: |
+          set -euo pipefail
+          python3 .github/iphone/visual/IntelSimulator.py
+          printf '\nbuild --jobs=3\n' >> .bazelrc
+          python3 -u build-system/Make/Make.py --cacheDir="$RUNNER_TEMP/chat-cache" build \
+            --configurationPath="$RUNNER_TEMP/iphone.json" --target=//Tests/WidgetHarness:WidgetHarness \
+            --xcodeManagedCodesigning --disableProvisioningProfiles --configuration=release_sim_arm64 \
+            --continueOnError --buildNumber=100001
+
+      - name: Record snow on incoming and outgoing messages while scrolling
+        if: inputs.build == 'chat'
+        working-directory: client
+        run: bash .github/iphone/visual/chat.sh
+
+      - name: Upload the iOS Simulator recording
+        if: always() && inputs.build == 'chat'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Swiftgram-chat
+          path: ${{ runner.temp }}/chat-recording/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Save simulator objects for another recording
+        if: always() && inputs.build == 'chat' && steps.chat_build.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/chat-cache
+          key: chat-x86-26-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Build unsigned release for iPhone
+        if: inputs.build != 'chat'
         id: compile
         working-directory: client
         run: |
@@ -186,6 +231,7 @@ jobs:
             --configuration=release_arm64 --continueOnError --buildNumber="$((100000 + GITHUB_RUN_NUMBER))"
 
       - name: Package the iPhone app and its six extensions
+        if: inputs.build != 'chat'
         working-directory: client
         run: |
           set -euo pipefail

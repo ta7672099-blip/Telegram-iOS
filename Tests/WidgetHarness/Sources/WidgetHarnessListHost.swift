@@ -176,7 +176,7 @@ public final class WidgetHarnessListHost {
         self.requestUpdate(id)
     }
 
-    public func load(posts: [WidgetHarnessPost], incoming: Bool = false) {
+    public func load(posts: [WidgetHarnessPost], incoming: Bool = false, chatLines: [String] = []) {
         self.pinnedToTop = []
         let accountPeer = TelegramUser(
             id: self.context.account.peerId, accessHash: nil, firstName: "Harness", lastName: "Account", username: nil, phone: nil,
@@ -192,7 +192,7 @@ public final class WidgetHarnessListHost {
         var paths: [EngineMessage.Id: String] = [:]
         var timestamp = Int32(Date().timeIntervalSince1970) - 10_000
         var takenIds = Set<Int32>()
-        func append(text: String, media: EngineRawMedia, path: String, captionAbove: Bool = false) {
+        func append(text: String, media: EngineRawMedia?, path: String, captionAbove: Bool = false, incoming: Bool) {
             let stableId = WidgetHarnessListHost.nextStableId
             WidgetHarnessListHost.nextStableId += 1
             // The message id is the post's, the same in every load as a real message's is (a widget's storage is kept
@@ -204,21 +204,24 @@ public final class WidgetHarnessListHost {
             takenIds.insert(messageId)
             let id = EngineMessage.Id(peerId: WidgetHarnessListHost.chatPeer.id, namespace: Namespaces.Message.Cloud, id: messageId)
             timestamp += 1
-            messages.append(EngineRawMessage(stableId: stableId, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: timestamp, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: incoming ? self.otherPeer : accountPeer, text: text, attributes: captionAbove ? [InvertMediaMessageAttribute()] : [], media: [media], peers: peers, associatedMessages: EngineSimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))
+            messages.append(EngineRawMessage(stableId: stableId, stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: nil, timestamp: timestamp, flags: incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: incoming ? self.otherPeer : accountPeer, text: text, attributes: captionAbove ? [InvertMediaMessageAttribute()] : [], media: media.map { [$0] } ?? [], peers: peers, associatedMessages: EngineSimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:]))
             paths[id] = path
+        }
+        for (index, line) in chatLines.enumerated() {
+            append(text: line, media: nil, path: "chat/\(index)", incoming: index.isMultiple(of: 2))
         }
         for post in posts {
             guard let compressed = TelegramMediaWidget(html: post.html, width: post.width, height: post.height) else {
                 continue
             }
             let widget = TelegramMediaWidget(width: compressed.width, height: compressed.height, payload: compressed.payload, isCopy: false, canQuery: self.canQuery, backgroundQuery: self.backgroundQuery, chatData: nil, publicData: nil, widgetId: nil)
-            append(text: post.caption, media: widget, path: post.path, captionAbove: post.captionAbove)
+            append(text: post.caption, media: widget, path: post.path, captionAbove: post.captionAbove, incoming: incoming)
             for photo in post.photos {
                 let resource = LocalFileMediaResource(fileId: Int64.random(in: 1 ... Int64.max), size: Int64(photo.png.count))
                 self.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: photo.png, synchronous: true)
                 let representation = TelegramMediaImageRepresentation(dimensions: PixelDimensions(width: photo.width, height: photo.height), resource: resource, progressiveSizes: [], immediateThumbnailData: nil, hasVideo: false, isPersonal: false)
                 let image = TelegramMediaImage(imageId: EngineMedia.Id(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)), representations: [representation], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
-                append(text: "", media: image, path: post.path + "#picture")
+                append(text: "", media: image, path: post.path + "#picture", incoming: incoming)
             }
         }
         self.messages = messages

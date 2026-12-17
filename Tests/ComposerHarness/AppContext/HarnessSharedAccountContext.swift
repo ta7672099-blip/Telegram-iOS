@@ -1,4 +1,5 @@
 import Foundation
+import SGIAP
 import SwiftSignalKit
 import Postbox
 import TelegramCore
@@ -93,5 +94,18 @@ public final class HarnessSharedAccountContext: SharedAccountContext {
     /// Read at `ChatTextInputPanelNode.swift:2049` (`fullTranslucency`).
     public var energyUsageSettings: EnergyUsageSettings {
         return EnergyUsageSettings.default
+    }
+}
+
+// The isolated chat has no purchases or upgrade UI.
+extension HarnessSharedAccountContext {
+    public var immediateSGStatus: SGStatus { .default }
+    public var SGIAP: SGIAPManager? { nil }
+    public func makeSGPayWallController(context: AccountContext) -> ViewController? { nil }
+    public func makeSGProController(context: AccountContext) -> ViewController {
+        fatalError("Unexpected subscription flow in test chat")
+    }
+    public func makeSGUpdateIOSController() -> ViewController {
+        fatalError("Unexpected update flow in test chat")
     }
 }

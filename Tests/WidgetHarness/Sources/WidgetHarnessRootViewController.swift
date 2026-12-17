@@ -12,6 +12,7 @@ import MessageWidget
 public final class WidgetHarnessRootViewController: UIViewController {
     public private(set) var options = WidgetHarnessLaunchOptions()
     public private(set) var listHost: WidgetHarnessListHost?
+    private var recording: SnowChatRecording?
     private var harnessAccount: HarnessAccount?
     /// The settings the current list was built with (its app context reads them live).
     private var settings: HarnessSettings?
@@ -116,6 +117,12 @@ public final class WidgetHarnessRootViewController: UIViewController {
         self.layoutList()
         if let raw = self.options.textSize, let textSize = PresentationFontSize(rawValue: raw) {
             host.setFontSize(textSize)
+        }
+        if ProcessInfo.processInfo.arguments.contains("-snow-chat") {
+            self.readoutTimer?.invalidate()
+            self.readoutLabel.isHidden = true
+            self.recording = SnowChatRecording(host: host, view: self.view)
+            return
         }
         host.load(posts: WidgetHarnessPosts.load(self.options), incoming: self.options.incoming)
         self.updateOpenMenuButton(menuOpen: false)

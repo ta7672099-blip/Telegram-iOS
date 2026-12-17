@@ -641,3 +641,10 @@ swift_library(
         "//visibility:public",
     ],
 )
+
+# Feed the same model and renderer to the offline CoreList chat recording.
+filegroup(
+    name = "ChatSnowSources",
+    srcs = ["Sources/ChatSnowfall.swift", "Sources/ChatSnowView.swift"],
+    visibility = ["//Tests/WidgetHarness:__pkg__"],
+)

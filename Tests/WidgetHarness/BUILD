@@ -83,7 +83,7 @@ apple_resource_group(
 swift_library(
     name = "WidgetHarnessLib",
     module_name = "WidgetHarnessLib",
-    srcs = glob(["Sources/**/*.swift"]),
+    srcs = glob(["Sources/**/*.swift"]) + ["//submodules/TelegramUI:ChatSnowSources"],
     copts = [
         "-warnings-as-errors",
     ],
