@@ -41,7 +41,9 @@ final class Scene: UIResponder, UIApplicationDelegate {
         frames += 1
         let scroll = CGFloat(max(0, min(1, (elapsed - 3) / 0.8)))
         rows.transform = CGAffineTransform(translationX: 0, y: -42 * scroll)
-        let children = surfaces.flatMap { $0.1.sublayers ?? [] }.filter { $0.bounds.width <= 10 && $0.position.y == 0 && $0.anchorPoint.y == 0.9 }
+        let layers: [CALayer] = surfaces.flatMap { $0.1.sublayers ?? [] }
+        let children = layers.filter { $0.anchorPoint.y == 0.9 }
+        precondition(children.allSatisfy { $0.position.y == 0 })
         sawSettledSnow = sawSettledSnow || !children.isEmpty
         sawMeltingSnow = sawMeltingSnow || children.contains { $0.opacity > 0 && $0.opacity < 0.95 }
         if elapsed > 7 && snow.visible {
