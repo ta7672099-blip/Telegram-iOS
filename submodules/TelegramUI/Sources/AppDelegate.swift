@@ -11,6 +11,7 @@ import SGAPIWebSettings
 import SGLogging
 import SGStrings
 import SGSimpleSettings
+import SGAppGroupIdentifier
 //
 import UIKit
 import SwiftSignalKit
@@ -328,7 +329,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let appGroupName = "group.\(baseAppBundleId)"
 
         let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
-        configuration.sharedContainerIdentifier = appGroupName
+        if let storage = try? SGAppStorage.current.get(), !storage.isPrivate {
+            configuration.sharedContainerIdentifier = appGroupName
+        }
         configuration.isDiscretionary = false
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
         self.urlSessions.append(session)
@@ -594,13 +597,37 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         
         let baseAppBundleId = Bundle.main.bundleIdentifier!
         let appGroupName = "group.\(baseAppBundleId)"
-        NSLog("[SG.Launch] Configuring passcode environment") // MARK: Swiftgram
-        try! PasscodeEnvironment.shared.configure(PasscodeConfiguration(appGroupIdentifier: appGroupName, processRole: .mainApp, biometricKeychainService: walletBiometricKeychainService), privateAccessGroup: {
-            BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
-        })
-        NSLog("[SG.Launch] Resolving app-group container") // MARK: Swiftgram
-        let maybeAppGroupUrl = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupName)
-        NSLog("[SG.Launch] App-group container resolved: \(maybeAppGroupUrl != nil)") // MARK: Swiftgram
+        let storage: SGAppStorage
+        do {
+            storage = try SGAppStorage.current.get()
+            try PasscodeEnvironment.shared.configure(PasscodeConfiguration(
+                appGroupIdentifier: appGroupName, processRole: .mainApp,
+                biometricKeychainService: walletBiometricKeychainService, privateContainer: storage.isPrivate
+            ), privateAccessGroup: {
+                BuildConfig.keychainAccessGroup(baseAppBundleId: baseAppBundleId)
+            })
+        } catch {
+            // This window does not have a scene yet. Presenting an alert here silently fails.
+            let message = UILabel()
+            message.text = (error as? SGAppStorage.Failure) == .missingGroup
+                ? "Swiftgram не видит прежнее хранилище. Проверьте App Group в подписи приложения."
+                : "Не удалось открыть хранилище Swiftgram. Разблокируйте iPhone, проверьте свободное место и откройте приложение снова."
+            message.font = .preferredFont(forTextStyle: .body)
+            message.textColor = .label
+            message.numberOfLines = 0
+            message.textAlignment = .center
+            message.translatesAutoresizingMaskIntoConstraints = false
+            hostView.containerView.addSubview(message)
+            NSLayoutConstraint.activate([
+                message.leadingAnchor.constraint(equalTo: hostView.containerView.leadingAnchor, constant: 24),
+                message.trailingAnchor.constraint(equalTo: hostView.containerView.trailingAnchor, constant: -24),
+                message.centerYAnchor.constraint(equalTo: hostView.containerView.centerYAnchor)
+            ])
+            NSLog("[SG.Launch] Storage initialization failed")
+            return true
+        }
+        let appGroupUrl = storage.container
+        NSLog("[SG.Launch] Storage mode: %@", storage.isPrivate ? "private" : "shared")
         
         let buildConfig = BuildConfig(baseAppBundleId: baseAppBundleId)
         self.buildConfig = buildConfig
@@ -723,11 +750,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             networkEngineFactory: RustNetworkEngineFactory()
         )
         
-        guard let appGroupUrl = maybeAppGroupUrl else {
-            self.mainWindow?.presentNative(UIAlertController(title: nil, message: "Error 2", preferredStyle: .alert))
-            return true
-        }
-        
         var isDebugConfiguration = false
         #if DEBUG
         isDebugConfiguration = true
@@ -754,7 +776,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             rootPath = rootPathForBasePath(appGroupUrl.path)
         }
         NSLog("[SG.Launch] Data root resolved; starting app-group upgrades") // MARK: Swiftgram
-        if !isUITest {
+        if !isUITest && !storage.isPrivate {
             performAppGroupUpgrades(appGroupPath: appGroupUrl.path, rootPath: rootPath)
         }
         NSLog("[SG.Launch] App-group upgrades complete; initializing encryption and temporary storage") // MARK: Swiftgram

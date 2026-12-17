@@ -2,7 +2,43 @@ import Foundation
 
 @main
 struct PersonalTests {
-    static func main() {
+    static func storage() throws {
+        let manager = FileManager.default
+        let scratch = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? manager.removeItem(at: scratch)
+        }
+        let support = scratch.appendingPathComponent("AppSupport")
+        let group = scratch.appendingPathComponent("Shared")
+        let first = try SGAppStorage.resolve(group: nil, support: support, defaults: defaults)
+        precondition(first.isPrivate && first.container != support)
+        let key = first.container.appendingPathComponent("telegram-data/.tempkey")
+        let token = Data(UUID().uuidString.utf8)
+        try token.write(to: key, options: .atomic)
+        for candidate in [nil, group] {
+            let reopened = try SGAppStorage.resolve(group: candidate, support: support, defaults: defaults)
+            precondition(reopened.isPrivate && reopened.container == first.container)
+            let restored = try Data(contentsOf: reopened.container.appendingPathComponent("telegram-data/.tempkey"))
+            precondition(restored == token)
+        }
+        precondition(!manager.fileExists(atPath: group.path))
+        defaults.removePersistentDomain(forName: suite)
+        let otherSupport = scratch.appendingPathComponent("OtherSupport")
+        let shared = try SGAppStorage.resolve(group: group, support: otherSupport, defaults: defaults)
+        precondition(!shared.isPrivate && shared.container == group)
+        do {
+            _ = try SGAppStorage.resolve(group: nil, support: otherSupport, defaults: defaults)
+            fatalError("Never switch a shared installation to an empty database.")
+        } catch SGAppStorage.Failure.missingGroup {}
+        precondition(!manager.fileExists(atPath: otherSupport.path))
+        print("PASS • first launch without App Group, persistent local key, shared launch, interrupted group access")
+    }
+
+    static func main() throws {
+        try storage()
         let options: [SGPersonalOption] = [.hats, .snow, .deletionMarkers]
         precondition(options.allSatisfy { !$0.enabled })
         SGPersonalOption.hats.enabled = true

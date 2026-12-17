@@ -34,6 +34,7 @@ jobs:
           sparse-checkout: |
             .github/iphone
             Swiftgram/SGSimpleSettings/Sources
+            Swiftgram/SGAppGroupIdentifier/Sources
             submodules/TelegramUI/Sources
             submodules/SaveToCameraRoll/Sources
           persist-credentials: false
@@ -43,10 +44,9 @@ jobs:
           echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git rev-parse HEAD
       - name: Test build scripts
-        if: inputs.build != 'personal'
         run: python3 -B -m unittest discover -s .github/iphone
-      - name: Test personal Swift settings, snowfall, history and media rules
-        if: inputs.build != 'baseline' && inputs.build != 'personal'
+      - name: Test launch storage, settings, snowfall, history and media rules
+        if: inputs.build != 'baseline'
         run: bash .github/iphone/test.sh
       - name: Validate personal settings in memory before reserving macOS
         if: inputs.build == 'personal' || inputs.build == 'preflight'
