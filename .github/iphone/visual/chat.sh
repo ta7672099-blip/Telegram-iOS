@@ -18,11 +18,24 @@ done
 
 wait_for_marker() {
     local marker="$data/Documents/$1"
-    for i in {1..420}; do
+    # Wait for progress, not a fixed wall clock. On a shared Intel runner a
+    # single rendered frame can take seconds despite a healthy simulator.
+    local previous=-1
+    local stalls=0
+    for i in {1..2400}; do
         if [[ -s "$marker" ]]; then cat "$marker"; echo; return 0; fi
         sleep 1
         if (( i % 30 == 0 )); then
-            if ! xcrun simctl spawn "$device" launchctl list | grep -F "$bundle" > /dev/null; then break; fi
+            local count
+            count=$(find "$data/Documents" -name 'chat-*.png' | wc -l)
+            echo "Waiting for $1, captured $count of 271 frames"
+            if (( count > previous )); then
+                previous=$count
+                stalls=0
+            else
+                stalls=$((stalls+1))
+            fi
+            if (( stalls > 20 )); then break; fi
         fi
     done
     echo "Missing marker $1"
