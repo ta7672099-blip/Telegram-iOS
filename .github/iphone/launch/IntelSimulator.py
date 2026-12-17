@@ -65,3 +65,10 @@ replace("third-party/webrtc/crc32c/BUILD", ('"//conditions:default": [],', intel
 with Path(".bazelrc").open("a") as out:
     out.write("\nbuild --per_file_copt=.*_avx2.cc@-mavx2,-mfma\n")
     out.write("build --per_file_copt=.*crc32c_sse42.cc@-msse4.2\n")
+
+# The vendored interpreter has separate native-call stubs for each ABI. The
+# Darwin symbol prefix in the Intel stub is selected by the C preprocessor.
+stub = Path("third-party/wamr/core/iwasm/common/arch/invokeNative_em64.s")
+stub.with_name("invokeNative_intel.S").write_bytes(stub.read_bytes())
+replace("third-party/wamr/BUILD", ("AARCH64", "X86_64"),
+        ("invokeNative_aarch64.s", "invokeNative_intel.S"))

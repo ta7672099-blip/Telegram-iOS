@@ -201,6 +201,31 @@ jobs:
           command -v 7z || command -v 7zz || brew install sevenzip
           df -h .
 
+      - name: Restore encrypted objects on simulator retry
+        if: inputs.build == 'simulator'
+        id: restore_sim
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/iphone-cache.7z
+          key: iphone-sim-26-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            iphone-sim-26-
+            iphone-intel-49981125053-1
+
+      - name: Extract the simulator cache into the temporary build directory
+        if: inputs.build == 'simulator' && steps.restore_sim.outputs.cache-matched-key != ''
+        env:
+          PASSWORD: ${{ secrets.SWIFTGRAM_IPA_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tool=$(command -v 7z || command -v 7zz)
+          mv "$RUNNER_TEMP/iphone-cache.7z" "$RUNNER_TEMP/previous.7z"
+          if ! "$tool" x "-p$PASSWORD" "-o$RUNNER_TEMP/restore" "$RUNNER_TEMP/previous.7z"; then
+            echo "Cache unavailable. Building from scratch."
+          else
+            mv "$RUNNER_TEMP/restore" "$RUNNER_TEMP/iphone-cache"
+          fi
+
       - name: Build full Swiftgram for iOS Simulator
         id: sim_compile
         if: inputs.build == 'simulator'
@@ -301,4 +326,4 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/iphone-cache.7z
-          key: iphone-intel-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ inputs.build == 'simulator' && 'iphone-sim-26' || 'iphone-intel' }}-${{ github.run_id }}-${{ github.run_attempt }}
